@@ -2,5 +2,4 @@ opencv-python
 pillow-heif
 pystow
 pyyaml
-selfies
 tensorflow>=2.12.0,<2.21

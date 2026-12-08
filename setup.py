@@ -34,7 +34,6 @@ setuptools.setup(
         "opencv-python",
         "pystow",
         "pillow-heif",
-        "selfies",
         "pyyaml",
     ],
     package_data={"DECIMER": ["repack/*.*", "efficientnetv2/*.*", "Utils/*.*"]},
