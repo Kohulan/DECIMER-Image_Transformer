@@ -1,0 +1,147 @@
+"""Parity harness: check that the current code predicts exactly what decimer 2.8.1 did.
+
+For every image in tests/parity/images/ (and a few numpy-array inputs) it records:
+- the SHA-256 of the preprocessed image tensor (pre_process.decode_image),
+- the SMILES and the per-token confidence values of the printed-structure model,
+- the SMILES and the per-token confidence values of the hand-drawn model,
+- that predict_SMILES without confidence gives the same SMILES.
+
+Confidence values are stored as exact float hex strings, so the check is bit-for-bit.
+The reference file golden_2.8.1.json was written with the unchanged 2.8.1 code.
+Results depend on the TensorFlow, Pillow and OpenCV versions and on the CPU, so
+compare on the same machine and environment that wrote the reference file.
+
+Usage (from the repository root):
+    python tests/parity/parity.py                 # compare with golden_2.8.1.json
+    python tests/parity/parity.py --write FILE    # write a new reference file
+"""
+import argparse
+import hashlib
+import json
+import platform
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+sys.path.insert(0, str(REPO))
+
+import cv2  # noqa: E402
+import PIL  # noqa: E402
+import tensorflow as tf  # noqa: E402
+
+import DECIMER  # noqa: E402
+from DECIMER import pre_process  # noqa: E402
+from DECIMER import predict_SMILES  # noqa: E402
+
+GOLDEN = HERE / "golden_2.8.1.json"
+
+
+def inputs():
+    """Yield (case name, image input) in a fixed order."""
+    for path in sorted((HERE / "images").iterdir()):
+        yield path.name, str(path)
+    caffeine = Image.open(HERE / "images" / "caffeine.png")
+    yield "numpy_rgb:caffeine", np.asarray(caffeine.convert("RGB"))
+    yield "numpy_gray:caffeine", np.asarray(caffeine.convert("L"))
+    yield "numpy_rgba:aspirin_transparent", np.asarray(
+        Image.open(HERE / "images" / "rdkit_aspirin_transparent.png").convert("RGBA")
+    )
+
+
+def exact(values):
+    return [[token, float(np.float32(value)).hex()] for token, value in values]
+
+
+def run():
+    results = {}
+    for name, image in inputs():
+        start = time.time()
+        tensor = pre_process.decode_image(image)
+        array = np.asarray(tensor)
+        record = {
+            "preprocess_sha256": hashlib.sha256(array.tobytes()).hexdigest(),
+            "preprocess_shape": list(array.shape),
+            "preprocess_dtype": str(array.dtype),
+        }
+        for model, hand_drawn in (("printed", False), ("hand_drawn", True)):
+            smiles, confidence = predict_SMILES(
+                image, confidence=True, hand_drawn=hand_drawn
+            )
+            record[f"{model}_smiles"] = smiles
+            record[f"{model}_confidence"] = exact(confidence)
+        record["printed_plain_smiles_equal"] = (
+            predict_SMILES(image) == record["printed_smiles"]
+        )
+        results[name] = record
+        print(
+            f"{name}: {time.time() - start:.1f} s  {record['printed_smiles'][:70]}",
+            flush=True,
+        )
+    return results
+
+
+def environment():
+    return {
+        "decimer": DECIMER.__version__,
+        "python": platform.python_version(),
+        "tensorflow": tf.__version__,
+        "pillow": PIL.__version__,
+        "opencv": cv2.__version__,
+        "numpy": np.__version__,
+        "machine": platform.machine(),
+    }
+
+
+def compare(golden, results):
+    failures = []
+    if set(golden) != set(results):
+        failures.append(
+            f"case names differ: missing {sorted(set(golden) - set(results))}, "
+            f"extra {sorted(set(results) - set(golden))}"
+        )
+    for name in sorted(set(golden) & set(results)):
+        for key, expected in golden[name].items():
+            actual = results[name].get(key)
+            if actual != expected:
+                failures.append(f"{name} / {key}: expected {expected!r}, got {actual!r}")
+    return failures
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--write", metavar="FILE", help="write a reference file")
+    parser.add_argument("--golden", default=str(GOLDEN), help="reference file")
+    args = parser.parse_args()
+
+    results = run()
+    if args.write:
+        data = {"environment": environment(), "cases": results}
+        Path(args.write).write_text(json.dumps(data, indent=1, sort_keys=True) + "\n")
+        print(f"wrote {len(results)} cases to {args.write}")
+        return 0
+
+    golden = json.loads(Path(args.golden).read_text())
+    expected_env = dict(golden["environment"])
+    actual_env = environment()
+    expected_env.pop("decimer", None)
+    actual_env.pop("decimer", None)
+    if expected_env != actual_env:
+        print(f"WARNING: environment differs from the reference:\n"
+              f"  reference: {expected_env}\n  now:       {actual_env}")
+    failures = compare(golden["cases"], results)
+    for failure in failures:
+        print("PARITY FAIL:", failure)
+    print(
+        f"PARITY {'FAILED' if failures else 'OK'}: {len(results)} cases, "
+        f"{len(failures)} differences"
+    )
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
