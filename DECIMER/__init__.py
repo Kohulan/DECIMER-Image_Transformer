@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
-DECIMER V2.7.2 Python Package
-=============================
+DECIMER Python Package
+======================
 
 Deep lEarning for Chemical ImagE Recognition (DECIMER) project
 was launched to address the Optical Chemical Structure Recognition (OCSR)
@@ -10,7 +10,7 @@ providing an automated open-source software solution.
 
 Typical usage example::
 
-    from decimer import predict_SMILES
+    from DECIMER import predict_SMILES
 
     # Chemical depiction to SMILES translation
     image_path = "path/to/imagefile"
@@ -30,7 +30,8 @@ please raise an issue on the GitHub repository.
 __version__ = "2.8.1"
 
 __all__ = [
-    "DECIMER",
+    "load_models",
+    "predict_SMILES",
 ]
 
 

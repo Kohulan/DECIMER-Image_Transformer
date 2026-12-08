@@ -6,6 +6,7 @@ import numpy as np
 
 from PIL import Image
 from PIL import ImageEnhance
+from PIL import UnidentifiedImageError
 from pillow_heif import register_heif_opener
 from typing import Union
 
@@ -123,12 +124,8 @@ def remove_transparent(image: Union[str, np.ndarray]) -> Image.Image:
         """
         try:
             png = Image.open(image_path).convert("RGBA")
-        except Exception as e:
-            if type(e).__name__ == "UnidentifiedImageError":
-                png = HEIF_to_pillow(image_path)
-            else:
-                print(e)
-                raise Exception
+        except UnidentifiedImageError:
+            png = HEIF_to_pillow(image_path)
         return process_image(png)
 
     def handle_numpy_array(array: np.ndarray) -> Image.Image:

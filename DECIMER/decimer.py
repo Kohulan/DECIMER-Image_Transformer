@@ -3,21 +3,27 @@ import os
 import pickle
 import sys
 import threading
+import warnings
 from typing import List
 from typing import Tuple
+from typing import Union
 
-import numpy as np
-import pystow
-import tensorflow as tf
+# Defaults that decimer has always set, applied before TensorFlow is imported.
+# A value that the user has already set is kept.
+# Silence TensorFlow C++ log messages - not recommended if your model is not working properly.
+os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
+# Run on the first GPU, unless the user selected other GPUs (or none).
+os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0")
 
-import DECIMER.pre_process as pre_process
-import DECIMER.utils as utils
+import numpy as np  # noqa: E402
+import pystow  # noqa: E402
+import tensorflow as tf  # noqa: E402
+
+import DECIMER.pre_process as pre_process  # noqa: E402
+import DECIMER.utils as utils  # noqa: E402
 
 # Silence tensorflow model loading warnings.
 logging.getLogger("absl").setLevel("ERROR")
-
-# Silence tensorflow errors - not recommended if your model is not working properly.
-os.environ["TF_CPP_MIN_LOG_LEVEL"] = "3"
 
 
 # ============================================================================
@@ -62,9 +68,8 @@ def load_tokenizer(tokenizer_path: str) -> object:
 # Set the absolute path
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-# Set model to run on default GPU and allow memory to grow as much as needed.
+# Allow GPU memory to grow as much as needed.
 # This allows us to run multiple instances of inference in the same GPU.
-os.environ["CUDA_VISIBLE_DEVICES"] = "0"
 gpus = tf.config.experimental.list_physical_devices("GPU")
 for gpu in gpus:
     tf.config.experimental.set_memory_growth(gpu, True)
