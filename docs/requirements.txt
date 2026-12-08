@@ -1,4 +1,3 @@
-efficientnet
 furo
 nbsphinx
 numpy>=1.19

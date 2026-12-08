@@ -34,7 +34,6 @@ setuptools.setup(
         "opencv-python",
         "pystow",
         "pillow-heif",
-        "efficientnet",
         "selfies",
         "pyyaml",
     ],

@@ -1,4 +1,3 @@
-efficientnet
 opencv-python
 pillow-heif
 pystow

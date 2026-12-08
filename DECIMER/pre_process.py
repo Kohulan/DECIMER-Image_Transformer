@@ -1,6 +1,5 @@
 import io
 import cv2
-import efficientnet.tfkeras as efn
 import tensorflow as tf
 import numpy as np
 
@@ -9,6 +8,25 @@ from PIL import ImageEnhance
 from PIL import UnidentifiedImageError
 from pillow_heif import register_heif_opener
 from typing import Union
+
+
+# ImageNet mean and standard deviation of the RGB channels. The models were trained
+# with images normalized by efficientnet.tfkeras.preprocess_input (mode "torch"),
+# which _normalize_image() repeats with the same TensorFlow operations.
+_IMAGENET_NEGATIVE_MEAN = tf.constant(-np.array([0.485, 0.456, 0.406]), tf.float32)
+_IMAGENET_STD = [0.229, 0.224, 0.225]
+
+
+def _normalize_image(image: tf.Tensor) -> tf.Tensor:
+    """Scale an RGB image tensor (values 0-255) to 0-1, then normalize each channel
+    with the ImageNet mean and standard deviation.
+
+    Gives the same values as efficientnet.tfkeras.preprocess_input, without the
+    efficientnet package.
+    """
+    image = image / 255.0
+    image = tf.nn.bias_add(image, _IMAGENET_NEGATIVE_MEAN)
+    return image / _IMAGENET_STD
 
 
 def resize_byratio(image):
@@ -236,5 +254,5 @@ def decode_image(image_path: Union[str, np.ndarray]):
     img = PIL_im_to_BytesIO(img)
     img = tf.image.decode_png(img.getvalue(), channels=3)
     img = tf.image.resize(img, (512, 512), method="gaussian", antialias=True)
-    img = efn.preprocess_input(img)
+    img = _normalize_image(img)
     return img
