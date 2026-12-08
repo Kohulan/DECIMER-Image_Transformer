@@ -248,15 +248,20 @@ def detokenize_output_add_confidence(
         str: SMILES string
     """
     index_word = _lazy("tokenizer").index_word
+    predicted_tokens = predicted_array[0].numpy()
     prediction_with_confidence = [
         (
-            index_word[predicted_array[0].numpy()[i]],
+            index_word[predicted_tokens[i]],
             confidence_array[i].numpy(),
         )
         for i in range(len(confidence_array))
     ]
-    # remove start and end tokens
-    prediction_with_confidence_ = prediction_with_confidence[1:-1]
+    # remove the start token, and the end token if the model predicted one (an
+    # output cut at the maximum length has no end token)
+    if prediction_with_confidence and prediction_with_confidence[-1][0] == "<end>":
+        prediction_with_confidence_ = prediction_with_confidence[1:-1]
+    else:
+        prediction_with_confidence_ = prediction_with_confidence[1:]
 
     decoded_prediction_with_confidence = list(
         [(utils.decoder(tok), conf) for tok, conf in prediction_with_confidence_]
@@ -265,9 +270,26 @@ def detokenize_output_add_confidence(
     return decoded_prediction_with_confidence
 
 
+def _warn_if_cut_off(predicted_array: tf.Tensor) -> None:
+    """Warn if the model stopped at its maximum output length (no end token)."""
+    index_word = _lazy("tokenizer").index_word
+    last_token = predicted_array[0, -1].numpy()
+    if index_word.get(last_token) != "<end>":
+        warnings.warn(
+            "The prediction reached the maximum output length of the model "
+            f"({predicted_array.shape[-1] - 1} tokens) and is probably cut off. "
+            "The SMILES string is incomplete. See "
+            "https://github.com/Kohulan/DECIMER-Image_Transformer/issues/127",
+            UserWarning,
+            stacklevel=3,
+        )
+
+
 def predict_SMILES(
-    image_input: [str, np.ndarray], confidence: bool = False, hand_drawn: bool = False
-) -> str:
+    image_input: Union[str, np.ndarray],
+    confidence: bool = False,
+    hand_drawn: bool = False,
+) -> Union[str, Tuple[str, List[Tuple[str, float]]]]:
     """Predicts SMILES representation of a molecule depicted in the given image.
 
     Args:
@@ -276,7 +298,12 @@ def predict_SMILES(
         hand_drawn (bool): Flag to indicate whether the molecule in the image is hand-drawn.
 
     Returns:
-        str: SMILES representation of the molecule in the input image, optionally with confidence values.
+        str: SMILES representation of the molecule in the input image. With
+            confidence=True, a tuple (SMILES, list of (token, confidence value)).
+
+    Warns:
+        UserWarning: if the prediction reached the maximum output length of the
+            model, so that the SMILES string is probably cut off.
     """
     chemical_structure = pre_process.decode_image(image_input)
 
@@ -285,6 +312,7 @@ def predict_SMILES(
     _lazy("tokenizer")
     model = _lazy("DECIMER_Hand_drawn" if hand_drawn else "DECIMER_V2")
     predicted_tokens, confidence_values = model(tf.constant(chemical_structure))
+    _warn_if_cut_off(predicted_tokens)
 
     predicted_SMILES = utils.decoder(detokenize_output(predicted_tokens))
 

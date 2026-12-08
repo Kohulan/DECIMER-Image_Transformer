@@ -40,6 +40,17 @@ from DECIMER import predict_SMILES  # noqa: E402
 
 GOLDEN = HERE / "golden_2.8.1.json"
 
+# Intended changes since 2.8.1. Each entry: (case, key) -> check(expected, actual).
+# A cut-off prediction (no end token, issue #127) lost its last confidence value
+# in 2.8.1; now every predicted token keeps its value. The old values must be an
+# exact prefix and exactly one value is added.
+INTENDED_CHANGES = {
+    ("rdkit_long_peptide.png", "hand_drawn_confidence"): (
+        lambda expected, actual: len(actual) == len(expected) + 1
+        and actual[: len(expected)] == expected
+    ),
+}
+
 
 def inputs():
     """Yield (case name, image input) in a fixed order."""
@@ -107,6 +118,10 @@ def compare(golden, results):
     for name in sorted(set(golden) & set(results)):
         for key, expected in golden[name].items():
             actual = results[name].get(key)
+            intended = INTENDED_CHANGES.get((name, key))
+            if intended is not None and intended(expected, actual):
+                print(f"intended change: {name} / {key}")
+                continue
             if actual != expected:
                 failures.append(f"{name} / {key}: expected {expected!r}, got {actual!r}")
     return failures
