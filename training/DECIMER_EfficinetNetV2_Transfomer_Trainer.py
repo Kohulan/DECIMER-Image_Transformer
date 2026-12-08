@@ -4,13 +4,14 @@ import sys
 import time
 from datetime import datetime
 
-import config
-import Efficient_Net_encoder
-import efficientnet.tfkeras as efn
 import matplotlib as mpl
 import matplotlib.pyplot as plt
 import tensorflow as tf
-import Transformer_decoder
+
+import DECIMER.config as config
+import DECIMER.Efficient_Net_encoder as Efficient_Net_encoder
+import DECIMER.Transformer_decoder as Transformer_decoder
+from DECIMER.pre_process import _normalize_image
 
 mpl.use("Agg")
 
@@ -91,7 +92,7 @@ def decode_image(image_data):
         print(e)
         pass
     img = tf.image.resize(img, (299, 299))
-    img = efn.preprocess_input(img)
+    img = _normalize_image(img)  # same as efficientnet.tfkeras.preprocess_input
     # img = tf.expand_dims(img, 0)
     # print(img)
     return img

@@ -8,6 +8,7 @@ import tensorflow as tf
 import DECIMER.config as config
 import DECIMER.Efficient_Net_encoder as Efficient_Net_encoder
 import DECIMER.Transformer_decoder as Transformer_decoder
+import DECIMER.utils as utils
 
 print(tf.__version__)
 

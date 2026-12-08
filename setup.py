@@ -36,7 +36,7 @@ setuptools.setup(
         "pillow-heif",
         "pyyaml",
     ],
-    package_data={"DECIMER": ["repack/*.*", "efficientnetv2/*.*", "Utils/*.*"]},
+    package_data={"DECIMER": ["efficientnetv2/*.*"]},
     classifiers=[
         "Programming Language :: Python :: 3.9",
         "Programming Language :: Python :: 3.10",

@@ -6,14 +6,16 @@ from typing import Tuple
 
 import pystow
 import tensorflow as tf
-import Transformer_decoder
+
+import DECIMER.config as config
+import DECIMER.pre_process as pre_process
+import DECIMER.Transformer_decoder as Transformer_decoder
+import DECIMER.utils as utils
 
 if int(tf.__version__.split(".")[1]) <= 10:
-    import Efficient_Net_encoder
+    import DECIMER.Efficient_Net_encoder as Efficient_Net_encoder
 else:
     raise ImportError("Please use tensorflow 2.10 when working with the checkpoints.")
-import config
-import utils
 
 print(tf.__version__)
 
@@ -32,7 +34,7 @@ checkpoint_url = "https://zenodo.org/record/8093783/files/DECIMER_512_checkpoint
 checkpoint_path = str(default_path) + "/DECIMER_checkpoints/"
 
 if not os.path.exists(checkpoint_path):
-    config.download_trained_weights(checkpoint_url, default_path)
+    utils.download_trained_weights(checkpoint_url, default_path)
 
 # load assets
 
@@ -134,7 +136,7 @@ class DECIMER_Predictor(tf.Module):
         or predict_SMILES_with_confidence is recommended instead.
 
         Args:
-            Decoded_image (_type_): output of config.decode_image
+            Decoded_image (_type_): output of pre_process.decode_image
 
         Returns:
             Tuple[tf.Tensor, tf.Tensor]: predicted tokens, confidence values
@@ -242,7 +244,7 @@ def predict_SMILES_with_confidence(image_path: str) -> List[Tuple[str, float]]:
         (List[Tuple[str, float]]): Tuples that contain the tokens and the confidence
             values of the predicted SMILES
     """
-    decodedImage = config.decode_image(image_path)
+    decodedImage = pre_process.decode_image(image_path)
     predicted_tokens, confidence_values = DECIMER(tf.constant(decodedImage))
     predicted_SMILES_with_confidence = detokenize_output_add_confidence(
         predicted_tokens, confidence_values
@@ -260,7 +262,7 @@ def predict_SMILES(image_path: str) -> str:
     Returns:
         (str): SMILES representation of the molecule in the input image
     """
-    decodedImage = config.decode_image(image_path)
+    decodedImage = pre_process.decode_image(image_path)
     predicted_tokens, _ = DECIMER(tf.constant(decodedImage))
     predicted_SMILES = utils.decoder(detokenize_output(predicted_tokens))
     return predicted_SMILES
