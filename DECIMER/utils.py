@@ -65,6 +65,16 @@ def decoder(predictions):
     return modified
 
 
+def _extract_zip(zip_path) -> None:
+    """Extract a downloaded zip file next to it. Raises zipfile.BadZipFile if the
+    file is incomplete or damaged (checked before anything is extracted)."""
+    with zipfile.ZipFile(Path(zip_path).as_posix(), "r") as zip_ref:
+        damaged = zip_ref.testzip()
+        if damaged is not None:
+            raise zipfile.BadZipFile(f"damaged member {damaged} in {zip_path}")
+        zip_ref.extractall(Path(zip_path).parent.as_posix())
+
+
 # Downloads the model and unzips the file downloaded, if the model is not present on the working directory.
 def download_trained_weights(model_url: str, model_path: str, verbose=1):
     """This function downloads the trained models and tokenizers to a default
@@ -87,8 +97,16 @@ def download_trained_weights(model_url: str, model_path: str, verbose=1):
         print(model_path)
         print("... done downloading trained model!")
 
-    with zipfile.ZipFile(model_path.as_posix(), "r") as zip_ref:
-        zip_ref.extractall(model_path.parent.as_posix())
+    try:
+        _extract_zip(model_path)
+    except zipfile.BadZipFile:
+        # An interrupted download leaves a partial zip file that pystow would
+        # reuse on every later call. Download it again, once.
+        if verbose > 0:
+            print("The downloaded file is incomplete, downloading it again ...")
+        Path(model_path).unlink()
+        model_path = pystow.ensure("DECIMER-V2", url=model_url, force=True)
+        _extract_zip(model_path)
 
     # Delete zipfile after downloading
     if Path(model_path).exists():
