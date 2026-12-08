@@ -60,6 +60,16 @@ def test_import_does_not_need_the_efficientnet_package():
     assert "EFFICIENTNET False" in out
 
 
+def test_import_does_not_start_the_tensorflow_runtime():
+    """GPU settings (memory growth, devices) can only change before the runtime starts."""
+    out = run_python(
+        "import DECIMER, tensorflow as tf\n"
+        "tf.config.threading.set_inter_op_parallelism_threads(3)\n"
+        "print('runtime-not-started')\n"
+    )
+    assert "runtime-not-started" in out
+
+
 def test_star_import_works():
     namespace = {}
     exec("from DECIMER import *", namespace)

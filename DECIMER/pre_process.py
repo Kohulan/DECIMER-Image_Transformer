@@ -13,7 +13,9 @@ from typing import Union
 # ImageNet mean and standard deviation of the RGB channels. The models were trained
 # with images normalized by efficientnet.tfkeras.preprocess_input (mode "torch"),
 # which _normalize_image() repeats with the same TensorFlow operations.
-_IMAGENET_NEGATIVE_MEAN = tf.constant(-np.array([0.485, 0.456, 0.406]), tf.float32)
+# A numpy array, not a tf.constant: creating a tensor at import would start the
+# TensorFlow runtime, after which GPU settings (memory growth) cannot be changed.
+_IMAGENET_NEGATIVE_MEAN = (-np.array([0.485, 0.456, 0.406])).astype(np.float32)
 _IMAGENET_STD = [0.229, 0.224, 0.225]
 
 
