@@ -2,6 +2,9 @@ import pytest
 
 from DECIMER import predict_SMILES
 
+# These tests use the real models (downloaded on first use).
+pytestmark = pytest.mark.model
+
 
 @pytest.mark.filterwarnings("ignore::DeprecationWarning")
 def test_imagetosmiles():

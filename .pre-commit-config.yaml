@@ -27,6 +27,6 @@ repos:
     -   id: flake8
         args: [
             "--per-file-ignores=__init__.py:F401",
-            "--ignore=E226, E302, E41, E501, W504, F821, E203, W605, W503, F401",
+            "--ignore=E226, E302, E41, E501, W504, E203, W605, W503, F401",
             ".",
         ]

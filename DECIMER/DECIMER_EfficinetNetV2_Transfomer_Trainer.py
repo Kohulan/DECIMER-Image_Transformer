@@ -87,7 +87,7 @@ def decode_image(image_data):
     """
     try:
         img = tf.image.decode_png(image_data, channels=3)
-    except InvalidArgumentError as e:
+    except tf.errors.InvalidArgumentError as e:
         print(e)
         pass
     img = tf.image.resize(img, (299, 299))
