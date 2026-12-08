@@ -70,6 +70,15 @@ def test_import_does_not_start_the_tensorflow_runtime():
     assert "runtime-not-started" in out
 
 
+def test_model_definition_modules_import():
+    """DECIMER.config (in the docs) and the model code import on Keras 3 too."""
+    out = run_python(
+        "import DECIMER.config, DECIMER.Efficient_Net_encoder, "
+        "DECIMER.Transformer_decoder\nprint('model-code-imports')\n"
+    )
+    assert "model-code-imports" in out
+
+
 def test_star_import_works():
     namespace = {}
     exec("from DECIMER import *", namespace)

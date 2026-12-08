@@ -598,7 +598,16 @@ def restore_tf2_ckpt(model, ckpt_path_or_file, skip_mismatch=True, exclude_layer
                 raise KeyError(msg)
 
 
-class ReuableBackupAndRestore(tf.keras.callbacks.experimental.BackupAndRestore):
+# Keras 2 (TensorFlow < 2.16) has BackupAndRestore under callbacks.experimental;
+# Keras 3 only has callbacks.BackupAndRestore.
+_BackupAndRestore = getattr(
+    getattr(tf.keras.callbacks, "experimental", None),
+    "BackupAndRestore",
+    tf.keras.callbacks.BackupAndRestore,
+)
+
+
+class ReuableBackupAndRestore(_BackupAndRestore):
     """A BackupAndRestore callback that can be used across multiple
     model.fit()s."""
 
