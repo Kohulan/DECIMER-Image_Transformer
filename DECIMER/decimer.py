@@ -53,7 +53,7 @@ _V3_FILES = ("encoder.onnx", "encoder.onnx.data", "step.onnx", "step.onnx.data",
 V3_MODEL_SPEC = runtime.ModelSpec(
     folder="decimer_v3_onnx",
     url="",
-    sha256="4b97dc29ed74a58083aee2d897923026afe1cfa7bf119c84ee419cd5628abad8",
+    sha256="24757f523da8552544d4276602f8bef431d8d7a3d565741289bbfe578f451c81",
     files=_V3_FILES,
 )
 # The optional DECIMER 3 model (model="v3-nc"): more accurate, but its training data
@@ -66,7 +66,7 @@ V3_NC_MODEL_SPEC = runtime.ModelSpec(
 )
 # hand_drawn=True uses DECIMER 3 only if it beats the DECIMER 2 hand-drawn model on
 # the 5,088-image hand-drawn benchmark (checked before each release); else DECIMER 2.
-# Exact match on the 5,088 images: DECIMER 3 75.9 % (v3-nc: 78.5 %), DECIMER 2
+# Exact match on the 5,088 images: DECIMER 3 75.2 % (v3-nc: 78.5 %), DECIMER 2
 # hand-drawn 72.5 %.
 V3_FOR_HAND_DRAWN = True
 MODEL_CHOICES = ("auto", "v3", "v3-nc", "v2")

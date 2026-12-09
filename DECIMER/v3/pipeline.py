@@ -8,7 +8,8 @@ it, "m7"):
 3. P2: abbreviation labels written out as atoms; m7: the m7 post-fix rules
 4. the record as plain SMILES (default) or as CXSMILES
 
-The rules a model uses are listed in its decimer3.json ("postprocess").
+The rules a model uses are listed in its decimer3.json ("postprocess"; the m7 rules
+in "m7_rules", default all of postfix_m7.ORDER).
 """
 import re
 from typing import Callable, Tuple
@@ -70,5 +71,7 @@ def predict(model, image, trimmed: np.ndarray, postprocess: bool = True,
     if "p2" in rules:
         text = _keep_on_error(expand_abbrev, text)
     if "m7" in rules:
-        text = _keep_on_error(lambda t: apply_rules(t, ORDER), text)
+        m7_rules = getattr(model, "m7_rules", None)
+        m7_rules = ORDER if m7_rules is None else m7_rules
+        text = _keep_on_error(lambda t: apply_rules(t, m7_rules), text)
     return to_output(text, output), cut_off

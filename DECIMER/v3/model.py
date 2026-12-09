@@ -7,7 +7,8 @@ A model folder holds:
   layout" of training/export_v3): token, pos, k*, v*, ck*, cv* -> logits and the new
   cache rows k_row*, v_row*
 - decimer3.json: everything that belongs to the checkpoint: the token list, the
-  special token ids, the decode limit and the post-processing rules
+  special token ids, the decode limit and the post-processing rules (with "m7": the
+  m7 rules in "m7_rules")
 
 The greedy loop repeats decimer3_jax (train.py greedy_decode, evaluate.py): start with
 <start>, take the argmax over the real vocabulary (the padded logits are never
@@ -50,6 +51,12 @@ class V3OnnxModel:
     @property
     def postprocess_rules(self) -> Sequence[str]:
         return tuple(self.config.get("postprocess", ()))
+
+    @property
+    def m7_rules(self) -> Optional[Sequence[str]]:
+        """The m7 rules to apply, in their order (decimer3.json "m7_rules"); None: all."""
+        rules = self.config.get("m7_rules")
+        return None if rules is None else tuple(rules)
 
     def decode_ids(self, model_input: np.ndarray) -> np.ndarray:
         """Greedy token ids for one model input; ends with <end> unless cut off."""

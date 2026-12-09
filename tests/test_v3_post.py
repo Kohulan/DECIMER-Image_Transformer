@@ -74,3 +74,23 @@ def test_to_model_input_range():
     x = prep.to_model_input(np.array([[0, 255]], np.uint8))
     assert x.shape == (1, 2, 3) and x.dtype == np.float32
     assert x[0, 0, 0] == -1.0 and x[0, 1, 0] == 1.0
+
+
+def test_m7_rules_from_the_model_config():
+    """decimer3.json "m7_rules" picks the rules: R5 ([C] -> [CH]) is not in m7fix."""
+    import numpy as np
+    from types import SimpleNamespace
+    from DECIMER.v3 import pipeline
+
+    def run(text, m7_rules):
+        model = SimpleNamespace(postprocess_rules=("m7",), m7_rules=m7_rules,
+                                predict_text=lambda x: (text, False))
+        return pipeline.predict(model, None, np.full((10, 10), 255, np.uint8),
+                                output="cxsmiles")[0]
+
+    radical = "<cxsmi>CC(C)(C)OC(=O)N1CC[C](CC1)C2=NC(=CS2)C=O</cxsmi>"
+    m7fix = ("R1a", "R1b", "R1c", "R2", "R3")
+    assert "[CH]" in run(radical, None)            # no list: all rules, R5 included
+    assert "[C]" in run(radical, m7fix)
+    lead = "<cxsmi>CC1=CC=C(C=C1)C2=C(C(=O)[Pb])N3C=CC=CC3=C2C</cxsmi>"
+    assert "Pb" not in run(lead, m7fix)            # R1a is in m7fix

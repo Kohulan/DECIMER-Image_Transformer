@@ -55,6 +55,9 @@ def parse_args(argv=None):
     ap.add_argument("--preset", default=vx.PRESET, help="decimer3_jax config preset of the run")
     ap.add_argument("--postprocess", default="hybrid_c,p2", help="post-processing rules for decimer3.json")
     ap.add_argument("--postprocess-note", default="", help="note on the post-processing rules")
+    ap.add_argument("--m7-rules", default="",
+                    help="with m7 in --postprocess: the m7 rules to apply, comma list in "
+                         "DECIMER.v3.postfix_m7.ORDER order (required with m7)")
     ap.add_argument("--model-note", default="", help="the 'model' text of decimer3.json")
     ap.add_argument("--checkpoint-label", default="",
                     help="checkpoint name in the 'source' text (default: derived from --checkpoint / --params)")
@@ -108,7 +111,26 @@ def build_config(args, cfg, vocab_path: Path) -> dict:
         "image_size": int(cfg.model.encoder.image_size),
         "postprocess": [r.strip() for r in args.postprocess.split(",") if r.strip()],
         "postprocess_note": args.postprocess_note,
+        **m7_rules_entry(args),
     }
+
+
+def m7_rules_entry(args) -> dict:
+    """{"m7_rules": [...]} if the m7 rules are used, else {}. The names must be rules of
+    DECIMER.v3.postfix_m7, given in its ORDER."""
+    postprocess = [r.strip() for r in args.postprocess.split(",") if r.strip()]
+    names = [r.strip() for r in args.m7_rules.split(",") if r.strip()]
+    if "m7" not in postprocess:
+        if names:
+            raise SystemExit("--m7-rules needs m7 in --postprocess")
+        return {}
+    from DECIMER.v3.postfix_m7 import ORDER
+    if not names:
+        raise SystemExit("m7 in --postprocess needs --m7-rules (for example R1a,R1b,R1c,R2,R3)")
+    unknown = [n for n in names if n not in ORDER]
+    if unknown or names != [n for n in ORDER if n in names]:
+        raise SystemExit(f"--m7-rules must name rules of {ORDER} in that order, not {names}")
+    return {"m7_rules": names}
 
 
 def export(cfg, model, params, folder: Path, cache_len: int) -> dict:

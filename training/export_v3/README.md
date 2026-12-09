@@ -41,7 +41,8 @@ Always run with `PYTHONDONTWRITEBYTECODE=1` (the scripts also set
 - special ids taken from that list;
 - `coord_block_first_id` = size of the base vocabulary (`train.coord_base`);
 - `max_decode_steps` = `cfg.data.seq_len` (512), the limit `evaluate.py` decodes to;
-- `image_size`, the post-processing rules (`--postprocess`) and the notes.
+- `image_size`, the post-processing rules (`--postprocess`), with `m7` the m7 rules to apply
+  (`--m7-rules`, required with `m7`, in `DECIMER.v3.postfix_m7.ORDER` order) and the notes.
 
 The graphs are float32 with batch 1 and a 512-slot key/value cache. `--fp16` stores the
 weights as float16 instead (graph inputs and outputs stay float32), and that folder must
@@ -73,8 +74,8 @@ taskset -c 8-15 python training/export_v3/export_onnx.py \
   --run-config $A/ckpt_m7_open90_rv3_575000/config.json \
   --vocab $A/v3_onnx_dev/vocab_chembl37_mg4.json \
   --out $A/v3_package_open90 --name decimer_v3_onnx \
-  --postprocess hybrid_c,p2,m7 \
-  --postprocess-note "as the cluster benchmark run pred_m7_open90_rv3_575000_hybC_p2_m7all" \
+  --postprocess hybrid_c,p2,m7 --m7-rules R1a,R1b,R1c,R2,R3 \
+  --postprocess-note "as the cluster benchmark run pred_m7_open90_rv3_575000_hybC_p2_m7fix (m7fix: the 5 m7 rules kept by the pre-registered breakage limit)" \
   --model-note "DECIMER 3, checkpoint m7_open90_rv3 step 575000 (OPEN 90: trained on openly licensed data only)" \
   --checkpoint-label "m7_open90_rv3 step 575000" \
   --check-tfrecord $A/bench_ref/tfr/test_trim_hand_drawn --check-n 16
