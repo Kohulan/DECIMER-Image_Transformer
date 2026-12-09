@@ -118,6 +118,14 @@ predict_SMILES("image.png", output="cxsmiles")   # DECIMER 3, CXSMILES
 predict_SMILES("image.png", model="v2")          # DECIMER 2, as in decimer 2.x
 ```
 
+The command line takes the same options:
+
+```shell
+decimer image.png
+decimer image.png --output cxsmiles
+decimer image.png --hand-drawn --model v2 --no-postprocess
+```
+
 ### ⬆️ Upgrading from decimer 2.x
 
 - Same function, same arguments, same return type. The predictions come from the new model.

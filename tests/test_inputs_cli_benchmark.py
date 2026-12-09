@@ -97,6 +97,28 @@ def test_cli_prints_the_smiles(fake_models, monkeypatch, capsys):
     assert capsys.readouterr().out.strip() == "CO"
 
 
+def test_cli_options_go_to_predict_smiles(monkeypatch, capsys):
+    calls = []
+    monkeypatch.setattr(decimer_module, "predict_SMILES",
+                        lambda image, **options: calls.append((image, options)) or "C")
+    monkeypatch.setattr(sys, "argv", ["decimer", "x.png", "--hand-drawn", "--model", "v2",
+                                      "--output", "cxsmiles", "--no-postprocess"])
+    decimer_module.main()
+    assert calls == [("x.png", dict(hand_drawn=True, model="v2", output="cxsmiles",
+                                    postprocess=False))]
+    monkeypatch.setattr(sys, "argv", ["decimer", "x.png"])
+    decimer_module.main()
+    assert calls[1] == ("x.png", dict(hand_drawn=False, model="auto", output="smiles",
+                                      postprocess=True))
+    assert capsys.readouterr().out.split() == ["C", "C"]
+
+
+def test_cli_rejects_an_unknown_model(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["decimer", "x.png", "--model", "v9"])
+    with pytest.raises(SystemExit):
+        decimer_module.main()
+
+
 def test_cli_without_an_image_prints_the_usage(monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", ["decimer"])
     decimer_module.main()

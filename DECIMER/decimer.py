@@ -409,20 +409,31 @@ def predict_SMILES(
 
 
 def main():
-    """This function take the path of the image as user input and returns the
-    predicted SMILES as output in CLI.
+    """Command line: print the SMILES of one image.
 
-    Agrs:
-        str: image_path
+    decimer IMAGE [--hand-drawn] [--model auto|v3|v2] [--output smiles|cxsmiles]
+                  [--no-postprocess]
 
-    Returns:
-        str: predicted SMILES
+    The options are those of predict_SMILES. Without an image, print the usage.
     """
-    if len(sys.argv) != 2:
+    import argparse
+
+    if len(sys.argv) < 2:
         print("Usage: {} $image_path".format(sys.argv[0]))
-    else:
-        SMILES = predict_SMILES(sys.argv[1])
-        print(SMILES)
+        return
+    parser = argparse.ArgumentParser(
+        prog="decimer", description="Print the SMILES of a chemical structure image."
+    )
+    parser.add_argument("image", help="path of the image")
+    parser.add_argument("--hand-drawn", action="store_true",
+                        help="the structure is hand-drawn (predict_SMILES hand_drawn=True)")
+    parser.add_argument("--model", choices=MODEL_CHOICES, default="auto")
+    parser.add_argument("--output", choices=("smiles", "cxsmiles"), default="smiles")
+    parser.add_argument("--no-postprocess", action="store_true",
+                        help="DECIMER 3 only: skip the post-processing rules")
+    args = parser.parse_args()
+    print(predict_SMILES(args.image, hand_drawn=args.hand_drawn, model=args.model,
+                         output=args.output, postprocess=not args.no_postprocess))
 
 
 if __name__ == "__main__":
