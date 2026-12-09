@@ -17,6 +17,9 @@ Typical usage example::
     SMILES = predict_SMILES(image_path)
     print(SMILES)
 
+Since decimer 3.0, predict_SMILES() uses the DECIMER 3 model; model="v2" gives the
+DECIMER 2 models of decimer 2.x.
+
 Importing DECIMER does not download or load any model. The models are downloaded
 (if they are missing) and loaded when predict_SMILES() is first called, or earlier
 by calling ``load_models()``. They are ONNX files that run on ONNX Runtime (no
