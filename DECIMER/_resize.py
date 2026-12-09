@@ -6,6 +6,8 @@ sampling_kernels.h (radius 1.5, sigma 0.5), and repeats its float32 / float64 st
 Checked bit-identical to TensorFlow 2.20 (CPU) on 22 images from 1 x 800 to
 4096 x 4096 (tests/test_preprocess_numpy.py).
 """
+import math
+
 import numpy as np
 
 _F = np.float32
@@ -15,11 +17,13 @@ _TWO_VAR = 2.0 * float(_STDDEV) * float(_STDDEV)  # double: 2.0 * stddev_ * stdd
 
 
 def _gaussian(x):
-    x = np.abs(_F(x))
-    if x >= _RADIUS:
-        return _F(0.0)
-    # float(-x * x) / double, std::exp(double), then cast to float
-    return _F(np.exp(float(_F(-x * x)) / _TWO_VAR))
+    """Kernel weights for an array of float32 positions (same steps as TF)."""
+    x = np.abs(x.astype(_F))
+    numerator = (-x * x).astype(np.float64)  # float -x * x, then divided in double
+    # std::exp in double, as TF does; math.exp keeps the C library result.
+    weights = np.array([math.exp(v / _TWO_VAR) for v in numerator.ravel()],
+                       dtype=np.float64).reshape(x.shape).astype(_F)
+    return np.where(x >= _RADIUS, _F(0.0), weights)
 
 
 def _spans(output_size, input_size, scale):
@@ -29,30 +33,28 @@ def _spans(output_size, input_size, scale):
     kernel_scale = max(inv_scale, _F(1.0))
     one_over_kernel_scale = _F(_F(1.0) / kernel_scale)
     span_size = min(2 * int(np.ceil(_F(_RADIUS * kernel_scale))) + 1, input_size)
-    starts = np.zeros(output_size, dtype=np.int64)
-    weights = np.zeros((output_size, span_size), dtype=_F)
     rk = _F(_RADIUS * kernel_scale)
-    for x in range(output_size):
-        col_f = _F(_F(x) + _F(0.5))
-        sample_f = _F(_F(col_f * inv_scale) + inv_translate)
-        if sample_f < 0 or sample_f > input_size:
-            continue
-        span_start = int(np.ceil(_F(_F(sample_f - rk) - _F(0.5))))
-        span_end = int(np.floor(_F(_F(sample_f + rk) - _F(0.5))))
-        span_start = min(max(span_start, 0), input_size - 1)
-        span_end = min(max(span_end, 0), input_size - 1) + 1
-        total = _F(0.0)
-        temp = []
-        for source in range(span_start, span_end):
-            kernel_pos = _F(_F(_F(source) + _F(0.5)) - sample_f)
-            w = _gaussian(_F(kernel_pos * one_over_kernel_scale))
-            total = _F(total + w)
-            temp.append(w)
-        if abs(total) >= _F(1000.0) * np.finfo(_F).tiny:
-            inv_total = _F(_F(1.0) / total)
-            for i, w in enumerate(temp):
-                weights[x, i] = _F(w * inv_total)
-        starts[x] = span_start
+
+    col_f = np.arange(output_size, dtype=_F) + _F(0.5)
+    sample_f = (col_f * inv_scale + inv_translate).astype(_F)
+    inside = (sample_f >= 0) & (sample_f <= input_size)
+    span_start = np.ceil((sample_f - rk) - _F(0.5)).astype(np.int64)
+    span_end = np.floor((sample_f + rk) - _F(0.5)).astype(np.int64)
+    span_start = np.clip(span_start, 0, input_size - 1)
+    span_end = np.clip(span_end, 0, input_size - 1) + 1
+
+    offsets = np.arange(span_size)
+    source = span_start[:, None] + offsets[None, :]
+    used = source < span_end[:, None]
+    kernel_pos = (source.astype(_F) + _F(0.5)) - sample_f[:, None]
+    raw = np.where(used, _gaussian(kernel_pos * one_over_kernel_scale), _F(0.0))
+    total = np.zeros(output_size, dtype=_F)
+    for i in range(span_size):  # summed in span order, in float32
+        total = (total + raw[:, i]).astype(_F)
+    keep = inside & (np.abs(total) >= _F(1000.0) * np.finfo(_F).tiny)
+    inv_total = np.where(keep, _F(1.0) / np.where(keep, total, _F(1.0)), _F(0.0)).astype(_F)
+    weights = np.where(keep[:, None], raw * inv_total[:, None], _F(0.0)).astype(_F)
+    starts = np.where(inside, span_start, 0)
     return starts, weights
 
 

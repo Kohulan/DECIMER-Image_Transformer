@@ -53,11 +53,18 @@ GOLDEN = HERE / "golden_2.8.1.json"
 # A cut-off prediction (no end token, issue #127) lost its last confidence value
 # in 2.8.1; now every predicted token keeps its value. The old values must be an
 # exact prefix and exactly one value is added.
+def _kept_last_token(expected, actual, tolerance=None):
+    """An output cut at the maximum length now keeps its last token (one more entry);
+    the entries before it are unchanged (within tolerance, if one is given)."""
+    if actual is None or len(actual) != len(expected) + 1:
+        return False
+    if tolerance is None:
+        return actual[: len(expected)] == expected
+    return _confidence_close(expected, actual[: len(expected)], tolerance) is None
+
+
 INTENDED_CHANGES = {
-    ("rdkit_long_peptide.png", "hand_drawn_confidence"): (
-        lambda expected, actual: len(actual) == len(expected) + 1
-        and actual[: len(expected)] == expected
-    ),
+    ("rdkit_long_peptide.png", "hand_drawn_confidence"): _kept_last_token,
 }
 
 
@@ -142,7 +149,7 @@ def compare(golden, results, tolerance=None):
         for key, expected in golden[name].items():
             actual = results[name].get(key)
             intended = INTENDED_CHANGES.get((name, key))
-            if intended is not None and intended(expected, actual):
+            if intended is not None and intended(expected, actual, tolerance):
                 print(f"intended change: {name} / {key}")
                 continue
             if tolerance is not None and key.endswith("_confidence"):

@@ -25,3 +25,13 @@ def test_tolerance_mode_allows_small_confidence_changes_only():
     # SMILES must still match exactly; a preprocess hash change is only a warning
     assert len(parity.compare(case(0.5), case(0.5, smiles="CC"), tolerance=1e-4)) == 1
     assert parity.compare(case(0.5), case(0.5, sha="b"), tolerance=1e-4) == []
+
+
+def test_intended_change_is_tolerance_aware():
+    name, key = "rdkit_long_peptide.png", "hand_drawn_confidence"
+    expected = [["C", (0.5).hex()], ["C", (0.25).hex()]]
+    near = [["C", (0.5000001).hex()], ["C", (0.25).hex()], ["C", (0.1).hex()]]
+    golden = {name: {key: expected}}
+    results = {name: {key: near}}
+    assert len(parity.compare(golden, results)) == 1  # bit-for-bit: prefix differs
+    assert parity.compare(golden, results, tolerance=1e-4) == []
