@@ -15,6 +15,10 @@ Paths to data, tokenizers and checkpoints are set inside each script.
 - `export_v2/export_onnx.py`: export a v2 SavedModel to the ONNX files that decimer 3
   downloads (needs TensorFlow 2.20, tf2onnx 1.17, onnx, onnxruntime). It checks the
   result against the SavedModel and writes a zip with its SHA-256.
+- `export_v3/export_onnx.py`: export a DECIMER 3 checkpoint (JAX/Flax, from the DECIMER_V3
+  code) to the ONNX model folder that decimer 3 downloads (encoder + one decoder step,
+  decimer3.json). It always uses the accurate GroupNorm/LayerNorm, checks the ONNX ids
+  against the JAX decode and writes the zip with its SHA-256. See `export_v3/README.md`.
 
 - `DECIMER_EfficinetNetV2_Transfomer_Trainer.py`: training on TPU
 - `Repack_model.py`: export a checkpoint as a SavedModel
