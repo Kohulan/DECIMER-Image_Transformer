@@ -1,6 +1,5 @@
 import io
 import cv2
-import tensorflow as tf
 import numpy as np
 
 from PIL import Image
@@ -9,25 +8,24 @@ from PIL import UnidentifiedImageError
 from pillow_heif import register_heif_opener
 from typing import Union
 
+from DECIMER._resize import gaussian_resize
+
 
 # ImageNet mean and standard deviation of the RGB channels. The models were trained
-# with images normalized by efficientnet.tfkeras.preprocess_input (mode "torch"),
-# which _normalize_image() repeats with the same TensorFlow operations.
-# A numpy array, not a tf.constant: creating a tensor at import would start the
-# TensorFlow runtime, after which GPU settings (memory growth) cannot be changed.
+# with images normalized by efficientnet.tfkeras.preprocess_input (mode "torch").
+# _normalize_image() repeats those float32 steps in numpy with the same results.
 _IMAGENET_NEGATIVE_MEAN = (-np.array([0.485, 0.456, 0.406])).astype(np.float32)
-_IMAGENET_STD = [0.229, 0.224, 0.225]
+_IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 
 
-def _normalize_image(image: tf.Tensor) -> tf.Tensor:
-    """Scale an RGB image tensor (values 0-255) to 0-1, then normalize each channel
-    with the ImageNet mean and standard deviation.
+def _normalize_image(image: np.ndarray) -> np.ndarray:
+    """Scale an RGB image array (values 0-255) to 0-1, then normalize each channel
+    with the ImageNet mean and standard deviation. All steps are float32.
 
-    Gives the same values as efficientnet.tfkeras.preprocess_input, without the
-    efficientnet package.
+    Gives the same values as efficientnet.tfkeras.preprocess_input.
     """
-    image = image / 255.0
-    image = tf.nn.bias_add(image, _IMAGENET_NEGATIVE_MEAN)
+    image = np.asarray(image, dtype=np.float32) / np.float32(255.0)
+    image = image + _IMAGENET_NEGATIVE_MEAN
     return image / _IMAGENET_STD
 
 
@@ -244,7 +242,7 @@ def decode_image(image_path: Union[str, np.ndarray]):
         image_path (Union[str, np.ndarray]): path of input image or numpy array representing the image.
 
     Returns:
-        Processed image
+        np.ndarray: float32 array of shape (512, 512, 3), the model input.
     """
     img = remove_transparent(image_path)
     img = increase_contrast(img)
@@ -253,8 +251,22 @@ def decode_image(image_path: Union[str, np.ndarray]):
     img = delete_empty_borders(img)
     img = central_square_image(img)
     img = increase_brightness(img)
-    img = PIL_im_to_BytesIO(img)
-    img = tf.image.decode_png(img.getvalue(), channels=3)
-    img = tf.image.resize(img, (512, 512), method="gaussian", antialias=True)
-    img = _normalize_image(img)
+    img = _to_model_input(img)
     return img
+
+
+def _to_model_input(image: Image.Image) -> np.ndarray:
+    """Convert the preprocessed Pillow image to the model input: a float32 array of
+    shape (512, 512, 3), resized with a Gaussian kernel (antialiased) and normalized.
+
+    Gives the same values as the TensorFlow steps of decimer 2.x
+    (tf.image.decode_png(channels=3), then tf.image.resize(method="gaussian",
+    antialias=True), then normalization).
+    """
+    if image.mode == "L":
+        # A grayscale image becomes 3 identical channels, so resize it once.
+        gray = gaussian_resize(np.asarray(image), (512, 512))
+        resized = np.repeat(gray[..., None], 3, axis=-1)
+    else:
+        resized = gaussian_resize(np.asarray(image.convert("RGB")), (512, 512))
+    return _normalize_image(resized)

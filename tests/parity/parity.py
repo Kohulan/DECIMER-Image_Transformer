@@ -6,14 +6,20 @@ For every image in tests/parity/images/ (and a few numpy-array inputs) it record
 - the SMILES and the per-token confidence values of the hand-drawn model,
 - that predict_SMILES without confidence gives the same SMILES.
 
-Confidence values are stored as exact float hex strings, so the check is bit-for-bit.
-The reference file golden_2.8.1.json was written with the unchanged 2.8.1 code.
-Results depend on the TensorFlow, Pillow and OpenCV versions and on the CPU, so
-compare on the same machine and environment that wrote the reference file.
+Confidence values are stored as exact float hex strings, so the default check is
+bit-for-bit. The reference file golden_2.8.1.json was written with the unchanged
+2.8.1 code (TensorFlow 2.20, CPU). Results depend on the runtime, Pillow and OpenCV
+versions and on the CPU, so the bit-for-bit check is only valid on the machine and
+environment that wrote the reference file.
+
+With --tolerance, SMILES and confidence tokens must still be identical, but each
+confidence value may differ by up to the given amount, and a different preprocess
+SHA-256 is only a warning. Use it for a different runtime (ONNX Runtime) or machine.
 
 Usage (from the repository root):
-    python tests/parity/parity.py                 # compare with golden_2.8.1.json
-    python tests/parity/parity.py --write FILE    # write a new reference file
+    python tests/parity/parity.py                    # bit-for-bit, golden_2.8.1.json
+    python tests/parity/parity.py --tolerance 1e-4   # tolerance mode
+    python tests/parity/parity.py --write FILE       # write a new reference file
 """
 import argparse
 import hashlib
@@ -32,7 +38,10 @@ sys.path.insert(0, str(REPO))
 
 import cv2  # noqa: E402
 import PIL  # noqa: E402
-import tensorflow as tf  # noqa: E402
+try:  # TensorFlow is optional: decimer 3 runs without it.
+    import tensorflow as tf  # noqa: E402
+except ImportError:
+    tf = None
 
 import DECIMER  # noqa: E402
 from DECIMER import pre_process  # noqa: E402
@@ -100,7 +109,7 @@ def environment():
     return {
         "decimer": DECIMER.__version__,
         "python": platform.python_version(),
-        "tensorflow": tf.__version__,
+        "tensorflow": tf.__version__ if tf is not None else None,
         "pillow": PIL.__version__,
         "opencv": cv2.__version__,
         "numpy": np.__version__,
@@ -108,7 +117,21 @@ def environment():
     }
 
 
-def compare(golden, results):
+def _confidence_close(expected, actual, tolerance):
+    """Same tokens, and each value within tolerance. Returns a message or None."""
+    if actual is None or len(expected) != len(actual):
+        return f"length {len(expected)} != {None if actual is None else len(actual)}"
+    worst = 0.0
+    for (token_e, value_e), (token_a, value_a) in zip(expected, actual):
+        if token_e != token_a:
+            return f"token {token_e!r} != {token_a!r}"
+        worst = max(worst, abs(float.fromhex(value_e) - float.fromhex(value_a)))
+    if worst > tolerance:
+        return f"max confidence difference {worst:.3g} > {tolerance:g}"
+    return None
+
+
+def compare(golden, results, tolerance=None):
     failures = []
     if set(golden) != set(results):
         failures.append(
@@ -122,6 +145,15 @@ def compare(golden, results):
             if intended is not None and intended(expected, actual):
                 print(f"intended change: {name} / {key}")
                 continue
+            if tolerance is not None and key.endswith("_confidence"):
+                problem = _confidence_close(expected, actual, tolerance)
+                if problem:
+                    failures.append(f"{name} / {key}: {problem}")
+                continue
+            if tolerance is not None and key == "preprocess_sha256":
+                if actual != expected:
+                    print(f"WARNING: {name}: preprocess SHA-256 differs")
+                continue
             if actual != expected:
                 failures.append(f"{name} / {key}: expected {expected!r}, got {actual!r}")
     return failures
@@ -131,6 +163,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--write", metavar="FILE", help="write a reference file")
     parser.add_argument("--golden", default=str(GOLDEN), help="reference file")
+    parser.add_argument("--tolerance", type=float, default=None,
+                        help="allowed confidence difference (default: bit-for-bit)")
     args = parser.parse_args()
 
     results = run()
@@ -148,7 +182,7 @@ def main():
     if expected_env != actual_env:
         print(f"WARNING: environment differs from the reference:\n"
               f"  reference: {expected_env}\n  now:       {actual_env}")
-    failures = compare(golden["cases"], results)
+    failures = compare(golden["cases"], results, args.tolerance)
     for failure in failures:
         print("PARITY FAIL:", failure)
     print(
