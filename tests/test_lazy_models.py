@@ -166,19 +166,19 @@ print("import-is-passive")
 
 
 def test_first_call_downloads_and_loads_once_second_call_reuses(recorded):
-    assert predict_SMILES(IMAGE) == "CO"
+    assert predict_SMILES(IMAGE, model="v2") == "CO"
     assert recorded.downloads == [PRINTED_URL]
     assert recorded.loads == [PRINTED]
     assert len(recorded.tokenizer_paths) == 1
 
-    assert predict_SMILES(IMAGE) == "CO"
+    assert predict_SMILES(IMAGE, model="v2") == "CO"
     assert recorded.downloads == [PRINTED_URL]
     assert recorded.loads == [PRINTED]
     assert len(recorded.tokenizer_paths) == 1
 
 
 def test_hand_drawn_model_is_fetched_and_loaded_only_when_asked_for(recorded):
-    predict_SMILES(IMAGE)
+    predict_SMILES(IMAGE, model="v2")
     assert HAND_DRAWN_URL not in recorded.downloads
     assert HAND_DRAWN not in recorded.loads
 
@@ -199,7 +199,8 @@ def test_hand_drawn_first_does_not_load_the_printed_model(recorded):
 
 
 def test_confidence_output_is_unchanged(recorded):
-    smiles, tokens = predict_SMILES(IMAGE, confidence=True)
+    with pytest.warns(DeprecationWarning):
+        smiles, tokens = predict_SMILES(IMAGE, confidence=True)
     assert smiles == "CO"
     assert [token for token, _ in tokens] == ["C", "O"]
     assert [float(value) for _, value in tokens] == pytest.approx([0.9, 0.9])
@@ -210,7 +211,7 @@ def test_prepopulated_model_directory_is_used_without_network(recorded):
     write_model_files(recorded.models_dir, HAND_DRAWN)
     recorded.download_error = AssertionError("downloaded although the files exist")
 
-    assert predict_SMILES(IMAGE) == "CO"
+    assert predict_SMILES(IMAGE, model="v2") == "CO"
     assert predict_SMILES(IMAGE, hand_drawn=True) == "CO"
 
     assert recorded.downloads == []
@@ -226,7 +227,7 @@ def test_pystow_home_set_after_import_is_respected(recorded, tmp_path, monkeypat
     monkeypatch.setenv("PYSTOW_HOME", str(elsewhere))
     recorded.download_error = AssertionError("downloaded although the files exist")
 
-    assert predict_SMILES(IMAGE) == "CO"
+    assert predict_SMILES(IMAGE, model="v2") == "CO"
     assert recorded.downloads == []
     assert not recorded.models_dir.exists()
 
@@ -240,12 +241,12 @@ def test_a_bad_image_fails_before_any_download(recorded, tmp_path):
 
 
 def test_load_models_loads_the_printed_model_once(recorded):
-    load_models()
+    load_models(printed=False, v2=True)
     assert recorded.downloads == [PRINTED_URL]
     assert recorded.loads == [PRINTED]
 
-    load_models()
-    assert predict_SMILES(IMAGE) == "CO"
+    load_models(printed=False, v2=True)
+    assert predict_SMILES(IMAGE, model="v2") == "CO"
     assert recorded.downloads == [PRINTED_URL]
     assert recorded.loads == [PRINTED]
 
@@ -253,11 +254,11 @@ def test_load_models_loads_the_printed_model_once(recorded):
 def test_load_models_with_hand_drawn_loads_everything_decimer_2_8_0_loaded_at_import(
     recorded,
 ):
-    load_models(hand_drawn=True)
+    load_models(printed=False, hand_drawn=True, v2=True)
     assert recorded.downloads == [PRINTED_URL, HAND_DRAWN_URL]
     assert sorted(recorded.loads) == sorted([HAND_DRAWN, PRINTED])
 
-    load_models(hand_drawn=True)
+    load_models(printed=False, hand_drawn=True, v2=True)
     assert len(recorded.loads) == 2
 
 
@@ -269,11 +270,11 @@ def test_load_models_without_the_printed_model(recorded):
 def test_failed_download_is_not_cached_and_is_retried(recorded):
     recorded.download_error = OSError("zenodo is down")
     with pytest.raises(OSError, match="zenodo is down"):
-        predict_SMILES(IMAGE)
+        predict_SMILES(IMAGE, model="v2")
     assert recorded.loads == []
 
     recorded.download_error = None
-    assert predict_SMILES(IMAGE) == "CO"
+    assert predict_SMILES(IMAGE, model="v2") == "CO"
     assert recorded.downloads == [PRINTED_URL, PRINTED_URL]
     assert recorded.loads == [PRINTED]
 
@@ -288,7 +289,7 @@ def test_concurrent_first_calls_download_and_load_once(recorded):
     def first_call():
         try:
             barrier.wait(timeout=30)
-            results.append(predict_SMILES(IMAGE))
+            results.append(predict_SMILES(IMAGE, model="v2"))
         except Exception as error:  # reported below, in the main thread
             errors.append(error)
 
@@ -330,5 +331,5 @@ def test_a_model_assigned_to_the_module_is_used(recorded):
             return np.array([[1, 3, 3, 4]]), np.array([0.5, 0.5, 0.5, 0.5], np.float32)
 
     decimer_module.DECIMER_V2 = OtherModel("my-own-model")
-    assert predict_SMILES(IMAGE) == "OO"
+    assert predict_SMILES(IMAGE, model="v2") == "OO"
     assert recorded.loads == []

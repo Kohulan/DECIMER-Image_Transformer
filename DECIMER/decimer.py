@@ -45,6 +45,19 @@ V2_MODEL_SPECS = {
     ),
 }
 
+# The DECIMER 3 model as ONNX files (exported with training/export_v3/). Its
+# decimer3.json lists the post-processing rules. An empty URL: not published yet.
+V3_MODEL_SPEC = runtime.ModelSpec(
+    folder="decimer_v3_onnx",
+    url="",
+    sha256="",
+    files=("encoder.onnx", "encoder.onnx.data", "step.onnx", "step.onnx.data", "decimer3.json"),
+)
+# hand_drawn=True uses DECIMER 3 only if it beats the DECIMER 2 hand-drawn model on
+# the 5,088-image hand-drawn benchmark (checked before each release); else DECIMER 2.
+V3_FOR_HAND_DRAWN = False
+MODEL_CHOICES = ("auto", "v3", "v2")
+
 # The TensorFlow SavedModels of decimer 2.x. decimer 3 does not use them; the names
 # are kept for code that reads them.
 model_urls = {
@@ -122,13 +135,20 @@ def get_models(model_urls: dict = None):
 
 
 def _model_folder(model_name: str) -> Path:
-    spec = V2_MODEL_SPECS[model_name]
+    spec = V3_MODEL_SPEC if model_name == "DECIMER_3" else V2_MODEL_SPECS[model_name]
     if not spec.url and not runtime.model_dir(spec).joinpath(spec.files[0]).is_file():
         raise RuntimeError(
             f"The ONNX files of the {model_name} model are not published yet. Set "
             f"DECIMER_MODEL_DIR to a directory that contains {spec.folder}/."
         )
     return runtime.ensure_model(spec)
+
+
+def _load_v3_model():
+    """Ensure the DECIMER 3 files are present, then open them with ONNX Runtime."""
+    from DECIMER.v3.model import V3OnnxModel
+
+    return V3OnnxModel(_model_folder("DECIMER_3"))
 
 
 def _load_tokenizer():
@@ -151,6 +171,7 @@ _lazy_loaders = {
     "tokenizer": _load_tokenizer,
     "DECIMER_V2": lambda: _load_model("DECIMER"),
     "DECIMER_Hand_drawn": lambda: _load_model("DECIMER_HandDrawn"),
+    "DECIMER_3": _load_v3_model,
 }
 _load_lock = threading.RLock()
 
@@ -173,7 +194,7 @@ def _lazy(name: str):
 
 
 def __getattr__(name: str):
-    """Load tokenizer, DECIMER_V2 and DECIMER_Hand_drawn on first attribute access."""
+    """Load tokenizer, DECIMER_V2, DECIMER_Hand_drawn and DECIMER_3 on first access."""
     if name == "default_path":
         return _get_default_path()
     if name in _lazy_loaders:
@@ -181,26 +202,33 @@ def __getattr__(name: str):
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
-def load_models(printed: bool = True, hand_drawn: bool = False) -> None:
+def load_models(printed: bool = True, hand_drawn: bool = False, v2: bool = False) -> None:
     """Download (if missing) and load the models now, instead of at the first prediction.
 
     Call this once at start-up if the first predict_SMILES() call should not pay for
     the download and the loading, for example in a server or when building an image.
-    Models that are already loaded are not loaded again. The tokenizer, which both
-    models need, is always loaded.
+    Models that are already loaded are not loaded again.
 
     Args:
-        printed (bool): Load the model for printed chemical structures (the default
-            model of predict_SMILES).
-        hand_drawn (bool): Also load the hand-drawn model. load_models(hand_drawn=True)
-            loads everything that decimer 2.8.0 and older loaded on import.
+        printed (bool): Load the model for printed chemical structures, which is the
+            default model of predict_SMILES (DECIMER 3 since decimer 3.0).
+        hand_drawn (bool): Also load the model that predict_SMILES(hand_drawn=True)
+            uses.
+        v2 (bool): Also load the DECIMER 2 printed-structure model (model="v2" or
+            confidence=True).
     """
     with _load_lock:
-        _lazy("tokenizer")
         if printed:
-            _lazy("DECIMER_V2")
+            _lazy("DECIMER_3")
         if hand_drawn:
-            _lazy("DECIMER_Hand_drawn")
+            if V3_FOR_HAND_DRAWN:
+                _lazy("DECIMER_3")
+            else:
+                _lazy("tokenizer")
+                _lazy("DECIMER_Hand_drawn")
+        if v2:
+            _lazy("tokenizer")
+            _lazy("DECIMER_V2")
 
 
 def detokenize_output(predicted_array) -> str:
@@ -278,26 +306,8 @@ def _warn_if_cut_off(predicted_array) -> None:
         )
 
 
-def predict_SMILES(
-    image_input: Union[str, np.ndarray],
-    confidence: bool = False,
-    hand_drawn: bool = False,
-) -> Union[str, Tuple[str, List[Tuple[str, float]]]]:
-    """Predicts SMILES representation of a molecule depicted in the given image.
-
-    Args:
-        image_input (str or np.ndarray): Path of chemical structure depiction image or a numpy array representing the image.
-        confidence (bool): Flag to indicate whether to return confidence values along with SMILES prediction.
-        hand_drawn (bool): Flag to indicate whether the molecule in the image is hand-drawn.
-
-    Returns:
-        str: SMILES representation of the molecule in the input image. With
-            confidence=True, a tuple (SMILES, list of (token, confidence value)).
-
-    Warns:
-        UserWarning: if the prediction reached the maximum output length of the
-            model, so that the SMILES string is probably cut off.
-    """
+def _predict_v2(image_input, confidence: bool, hand_drawn: bool):
+    """The DECIMER 2 path, unchanged from decimer 2.8.1."""
     chemical_structure = pre_process.decode_image(image_input)
 
     # The first call downloads the models that are missing and loads the ones it needs
@@ -320,6 +330,81 @@ def predict_SMILES(
         return predicted_SMILES, predicted_SMILES_with_confidence
 
     return predicted_SMILES
+
+
+def predict_SMILES(
+    image_input: Union[str, np.ndarray],
+    confidence: bool = False,
+    hand_drawn: bool = False,
+    *,
+    model: str = "auto",
+    output: str = "smiles",
+    postprocess: bool = True,
+) -> Union[str, Tuple[str, List[Tuple[str, float]]]]:
+    """Predicts SMILES representation of a molecule depicted in the given image.
+
+    Args:
+        image_input (str or np.ndarray): Path of chemical structure depiction image or a numpy array representing the image.
+        confidence (bool): Deprecated. Return (SMILES, list of (token, confidence
+            value)) from the DECIMER 2 model, as in decimer 2.x. DECIMER 3 gives no
+            confidence values.
+        hand_drawn (bool): Flag to indicate whether the molecule in the image is hand-drawn.
+        model (str): "auto" (default): DECIMER 3, except where DECIMER 2 is still
+            used (hand_drawn=True while DECIMER 3 is not better there, and
+            confidence=True). "v3": always DECIMER 3. "v2": the DECIMER 2 models of
+            decimer 2.x (printed, or hand-drawn with hand_drawn=True).
+        output (str): "smiles" (default): plain SMILES; R-group atoms are "*".
+            "cxsmiles": CXSMILES, with R-group labels and other extensions in the
+            |...| field (DECIMER 3 only; DECIMER 2 gives plain SMILES).
+        postprocess (bool): DECIMER 3 only: apply the post-processing rules of the
+            model (hybrid preprocessing rule C, abbreviation expansion, ...). Needs
+            RDKit. Default True.
+
+    Returns:
+        str: SMILES representation of the molecule in the input image. With
+            confidence=True, a tuple (SMILES, list of (token, confidence value)).
+
+    Warns:
+        UserWarning: if the prediction reached the maximum output length of the
+            model, so that the SMILES string is probably cut off.
+        DeprecationWarning: for confidence=True.
+    """
+    if model not in MODEL_CHOICES:
+        raise ValueError(f"model must be one of {MODEL_CHOICES}, not {model!r}")
+    if output not in ("smiles", "cxsmiles"):
+        raise ValueError(f"output must be 'smiles' or 'cxsmiles', not {output!r}")
+    if confidence:
+        if model == "v3":
+            raise ValueError(
+                "DECIMER 3 gives no confidence values; use model='v2' for them"
+            )
+        warnings.warn(
+            "confidence=True uses the DECIMER 2 model and will be removed in a "
+            "future release; DECIMER 3 gives no confidence values",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return _predict_v2(image_input, confidence=True, hand_drawn=hand_drawn)
+    if model == "v2" or (model == "auto" and hand_drawn and not V3_FOR_HAND_DRAWN):
+        return _predict_v2(image_input, confidence=False, hand_drawn=hand_drawn)
+
+    from DECIMER.v3 import pipeline as v3_pipeline
+    from DECIMER.v3 import prep as v3_prep
+
+    trimmed = v3_prep.trim_image(image_input)  # an unreadable image fails here, before any download
+    v3_model = _lazy("DECIMER_3")
+    smiles, cut_off = v3_pipeline.predict(
+        v3_model, image_input, trimmed, postprocess=postprocess, output=output
+    )
+    if cut_off:
+        warnings.warn(
+            "The prediction reached the maximum output length of the model "
+            f"({v3_model.max_steps} tokens) and is probably cut off. "
+            "The SMILES string is incomplete.",
+            UserWarning,
+            stacklevel=2,
+        )
+    return smiles
 
 
 def main():

@@ -67,6 +67,16 @@ def test_heif_input(tmp_path):
 # ---------------------------------------------------------------------------
 # Command line
 # ---------------------------------------------------------------------------
+class FakeV3:
+    """Stands in for DECIMER 3: always the record of methanol."""
+
+    max_steps = 512
+    postprocess_rules = ()
+
+    def predict_text(self, model_input):
+        return "<cxsmi>CO</cxsmi>", False
+
+
 class FakeModel:
     def __call__(self, image):
         return np.array([[1, 2, 3, 4]], np.int32), np.array([0.0, 0.9, 0.9, 0.9], np.float32)
@@ -78,6 +88,7 @@ def fake_models(monkeypatch):
     # setitem on the module dict: getattr() would load the real model first
     monkeypatch.setitem(vars(decimer_module), "tokenizer", tokenizer)
     monkeypatch.setitem(vars(decimer_module), "DECIMER_V2", FakeModel())
+    monkeypatch.setitem(vars(decimer_module), "DECIMER_3", FakeV3())
 
 
 def test_cli_prints_the_smiles(fake_models, monkeypatch, capsys):

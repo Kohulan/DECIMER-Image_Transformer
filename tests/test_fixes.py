@@ -137,7 +137,8 @@ def fake_models(monkeypatch):
 
 def test_complete_output_gives_no_warning(fake_models, recwarn):
     fake_models([1, 2, 3, 2, 4])
-    smiles, confidence = predict_SMILES(IMAGE, confidence=True)
+    with pytest.warns(DeprecationWarning):
+        smiles, confidence = predict_SMILES(IMAGE, confidence=True)
     assert smiles == "COC"
     assert [token for token, _ in confidence] == ["C", "O", "C"]
     assert not [w for w in recwarn if "maximum" in str(w.message)]
@@ -146,9 +147,10 @@ def test_complete_output_gives_no_warning(fake_models, recwarn):
 def test_output_cut_at_the_maximum_length_warns(fake_models):
     fake_models([1, 2, 3, 2, 2])  # no <end> token: the model stopped at its limit
     with pytest.warns(UserWarning, match="maximum output length"):
-        assert predict_SMILES(IMAGE) == "COCC"
+        assert predict_SMILES(IMAGE, model="v2") == "COCC"
 
 
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
 def test_output_cut_at_the_maximum_length_keeps_every_confidence_value(fake_models):
     fake_models([1, 2, 3, 2, 2])
     with pytest.warns(UserWarning):
