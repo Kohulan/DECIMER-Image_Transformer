@@ -50,11 +50,19 @@ V2_MODEL_SPECS = {
 _V3_FILES = ("encoder.onnx", "encoder.onnx.data", "step.onnx", "step.onnx.data", "decimer3.json")
 # The default DECIMER 3 model ("auto", "v3"): checkpoint OPEN 90, trained on openly
 # licensed data only.
-V3_MODEL_SPEC = runtime.ModelSpec(folder="decimer_v3_onnx", url="", sha256="", files=_V3_FILES)
+V3_MODEL_SPEC = runtime.ModelSpec(
+    folder="decimer_v3_onnx",
+    url="",
+    sha256="4b97dc29ed74a58083aee2d897923026afe1cfa7bf119c84ee419cd5628abad8",
+    files=_V3_FILES,
+)
 # The optional DECIMER 3 model (model="v3-nc"): more accurate, but its training data
 # includes a CC BY-NC-SA dataset, so the model download has a non-commercial licence.
 V3_NC_MODEL_SPEC = runtime.ModelSpec(
-    folder="decimer_v3_nc_onnx", url="", sha256="", files=_V3_FILES
+    folder="decimer_v3_nc_onnx",
+    url="",
+    sha256="4eefbd40dbc1d424a718005f71d78132090011f87733e7413aa2d9e4ade4cf7d",
+    files=_V3_FILES,
 )
 # hand_drawn=True uses DECIMER 3 only if it beats the DECIMER 2 hand-drawn model on
 # the 5,088-image hand-drawn benchmark (checked before each release); else DECIMER 2.
