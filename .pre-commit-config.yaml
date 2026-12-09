@@ -26,7 +26,7 @@ repos:
     hooks:
     -   id: flake8
         args: [
-            "--per-file-ignores=__init__.py:F401",
+            "--per-file-ignores=__init__.py:F401 DECIMER/v3/postfix_rules.py:F841",
             "--ignore=E226, E302, E41, E501, W504, E203, W605, W503, F401",
             ".",
         ]

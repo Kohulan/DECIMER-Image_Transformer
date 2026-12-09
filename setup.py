@@ -27,6 +27,7 @@ setuptools.setup(
         "pillow",
         "pillow-heif",
         "pystow",
+        "rdkit",
     ],
     classifiers=[
         "Programming Language :: Python :: 3.11",
