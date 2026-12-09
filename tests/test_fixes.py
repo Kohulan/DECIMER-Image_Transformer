@@ -1,4 +1,5 @@
 """Tests for the phase 1 fixes. None of them needs the network or the real models."""
+import importlib.util
 import os
 import re
 import subprocess
@@ -7,8 +8,8 @@ import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
-import tensorflow as tf
 
 import DECIMER
 import DECIMER.decimer as decimer_module
@@ -40,6 +41,8 @@ import DECIMER
 print("CUDA", os.environ.get("CUDA_VISIBLE_DEVICES"))
 print("TFLOG", os.environ.get("TF_CPP_MIN_LOG_LEVEL"))
 print("EFFICIENTNET", "efficientnet" in sys.modules)
+print("TENSORFLOW", "tensorflow" in sys.modules)
+print("ONNXRUNTIME", "onnxruntime" in sys.modules)
 """
 
 
@@ -49,10 +52,12 @@ def test_import_keeps_the_users_environment_variables():
     assert "TFLOG 1" in out
 
 
-def test_import_keeps_the_old_defaults_when_nothing_is_set():
+def test_import_sets_no_environment_variables():
+    """decimer 2.x set CUDA_VISIBLE_DEVICES and TF_CPP_MIN_LOG_LEVEL for TensorFlow;
+    decimer 3 has no TensorFlow and leaves the environment alone."""
     out = run_python(IMPORT_REPORT, CUDA_VISIBLE_DEVICES=None, TF_CPP_MIN_LOG_LEVEL=None)
-    assert "CUDA 0" in out
-    assert "TFLOG 3" in out
+    assert "CUDA None" in out
+    assert "TFLOG None" in out
 
 
 def test_import_does_not_need_the_efficientnet_package():
@@ -60,23 +65,26 @@ def test_import_does_not_need_the_efficientnet_package():
     assert "EFFICIENTNET False" in out
 
 
-def test_import_does_not_start_the_tensorflow_runtime():
-    """GPU settings (memory growth, devices) can only change before the runtime starts."""
-    out = run_python(
-        "import DECIMER, tensorflow as tf\n"
-        "tf.config.threading.set_inter_op_parallelism_threads(3)\n"
-        "print('runtime-not-started')\n"
-    )
-    assert "runtime-not-started" in out
+def test_import_loads_neither_tensorflow_nor_onnxruntime():
+    out = run_python(IMPORT_REPORT)
+    assert "TENSORFLOW False" in out
+    assert "ONNXRUNTIME False" in out
 
 
-def test_model_definition_modules_import():
-    """DECIMER.config (in the docs) and the model code import on Keras 3 too."""
-    out = run_python(
-        "import DECIMER.config, DECIMER.Efficient_Net_encoder, "
-        "DECIMER.Transformer_decoder\nprint('model-code-imports')\n"
+def test_model_definition_modules_import_from_training():
+    """The v2 model code (moved to training/decimer_v2_model) imports on Keras 3."""
+    if importlib.util.find_spec("tensorflow") is None:
+        pytest.skip("TensorFlow is not installed (needed only for training)")
+    env = dict(os.environ)
+    env["PYTHONPATH"] = os.pathsep.join([str(REPO_ROOT / "training"), str(REPO_ROOT)])
+    result = subprocess.run(
+        [sys.executable, "-c",
+         "import decimer_v2_model.config, decimer_v2_model.Efficient_Net_encoder, "
+         "decimer_v2_model.Transformer_decoder\nprint('model-code-imports')\n"],
+        env=env, capture_output=True, text=True, timeout=600,
     )
-    assert "model-code-imports" in out
+    assert result.returncode == 0, result.stderr[-3000:]
+    assert "model-code-imports" in result.stdout
 
 
 def test_star_import_works():
@@ -112,18 +120,17 @@ class TokensModel:
 
     def __call__(self, image):
         confidence = [0.0] + [0.5] * (len(self.tokens) - 1)
-        return tf.constant([self.tokens]), tf.constant(confidence)
+        return np.array([self.tokens], np.int32), np.array(confidence, np.float32)
 
 
 @pytest.fixture
 def fake_models(monkeypatch):
     tokenizer = SimpleNamespace(index_word=INDEX_WORD)
-    monkeypatch.setattr(decimer_module, "tokenizer", tokenizer, raising=False)
+    # setitem on the module dict: getattr() would load the real model first
+    monkeypatch.setitem(vars(decimer_module), "tokenizer", tokenizer)
 
     def use(tokens):
-        monkeypatch.setattr(
-            decimer_module, "DECIMER_V2", TokensModel(tokens), raising=False
-        )
+        monkeypatch.setitem(vars(decimer_module), "DECIMER_V2", TokensModel(tokens))
 
     return use
 

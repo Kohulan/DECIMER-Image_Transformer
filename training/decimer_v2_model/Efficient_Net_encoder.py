@@ -1,7 +1,7 @@
 # EfficientNet-V2 config
 import tensorflow as tf
 
-from DECIMER.efficientnetv2 import effnetv2_model
+from decimer_v2_model.efficientnetv2 import effnetv2_model
 
 BATCH_SIZE_DEBUG = 2
 MODEL = "efficientnetv2-m"  # @param

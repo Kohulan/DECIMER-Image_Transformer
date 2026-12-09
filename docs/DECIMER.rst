@@ -11,11 +11,3 @@ DECIMER.decimer module
    :members:
    :undoc-members:
    :show-inheritance:
-
-DECIMER.config module
-----------------------
-
-.. automodule:: DECIMER.config
-   :members:
-   :undoc-members:
-   :show-inheritance:

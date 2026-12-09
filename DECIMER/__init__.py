@@ -19,9 +19,9 @@ Typical usage example::
 
 Importing DECIMER does not download or load any model. The models are downloaded
 (if they are missing) and loaded when predict_SMILES() is first called, or earlier
-by calling ``load_models()``. They are stored in ``$PYSTOW_HOME/DECIMER-V2/``
-(``~/.data/DECIMER-V2/`` by default); a directory that already holds them is used
-without any network access.
+by calling ``load_models()``. They are ONNX files that run on ONNX Runtime (no
+TensorFlow), stored in ``$PYSTOW_HOME/DECIMER-V3/`` (``~/.data/DECIMER-V3/`` by
+default); a directory that already holds them is used without any network access.
 
 For comments, bug reports, or feature ideas,
 please raise an issue on the GitHub repository.

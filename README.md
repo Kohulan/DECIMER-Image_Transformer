@@ -12,7 +12,7 @@
 [![Maintenance](https://img.shields.io/badge/Maintained%3F-yes-green.svg?style=for-the-badge)](https://GitHub.com/Kohulan/DECIMER-Image_Transformer/graphs/commit-activity)
 [![GitHub issues](https://img.shields.io/github/issues/Kohulan/DECIMER-Image_Transformer.svg?style=for-the-badge)](https://GitHub.com/Kohulan/DECIMER-Image_Transformer/issues/)
 [![GitHub contributors](https://img.shields.io/github/contributors/Kohulan/DECIMER-Image_Transformer.svg?style=for-the-badge)](https://GitHub.com/Kohulan/DECIMER-Image_Transformer/graphs/contributors/)
-[![tensorflow](https://img.shields.io/badge/TensorFlow-2.12--2.20-FF6F00.svg?style=for-the-badge&logo=tensorflow)](https://www.tensorflow.org)
+[![onnxruntime](https://img.shields.io/badge/ONNX_Runtime-CPU-005CED.svg?style=for-the-badge&logo=onnx)](https://onnxruntime.ai)
 [![Model Card](https://img.shields.io/badge/Model_Card-DECIMER-9cf.svg?style=for-the-badge)](https://zenodo.org/records/8300489)
 [![DOI](https://zenodo.org/badge/293572361.svg)](https://zenodo.org/badge/latestdoi/293572361)
 [![Documentation Status](https://readthedocs.org/projects/decimer-image-transformer/badge/?version=latest&style=for-the-badge)](https://decimer-image-transformer.readthedocs.io/en/latest/?badge=latest)
@@ -117,13 +117,15 @@ DECIMER.load_models()  # optional: download if missing and load now
 SMILES = DECIMER.predict_SMILES("path/to/your/chemical/masterpiece.jpg")
 ```
 
-The models are stored in `$PYSTOW_HOME/DECIMER-V2/` (`~/.data/DECIMER-V2/` by default), where `PYSTOW_HOME` is
-read when the models are first needed. A directory that already holds `DECIMER_model/` (and, for hand-drawn
-structures, `DECIMER_HandDrawn_model/`) is used as it is, without any network access, so an image with
-pre-installed models works offline:
+The models are ONNX files and run on ONNX Runtime (CPU); TensorFlow is not needed. They are stored in
+`$PYSTOW_HOME/DECIMER-V3/` (`~/.data/DECIMER-V3/` by default), where `PYSTOW_HOME` is read when the models are first
+needed. A directory that already holds `decimer_v2_printed_onnx/` (and, for hand-drawn structures,
+`decimer_v2_hand_drawn_onnx/`) is used as it is, without any network access, so an image with pre-installed models
+works offline. `DECIMER_MODEL_DIR` points to a directory with these folders that is used as it is and never
+downloaded into. `DECIMER_NUM_THREADS` sets the CPU threads of each model (default: up to 4).
 
 ```bash
-export PYSTOW_HOME=/opt/decimer-models   # contains DECIMER-V2/DECIMER_model/saved_model.pb, ...
+export PYSTOW_HOME=/opt/decimer-models   # contains DECIMER-V3/decimer_v2_printed_onnx/encoder.onnx, ...
 ```
 
 ---

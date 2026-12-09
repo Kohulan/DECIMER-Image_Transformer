@@ -1,14 +1,5 @@
 #!/usr/bin/env python
-import platform
-
 import setuptools
-
-if (
-    platform.processor() == "arm" or platform.processor() == "i386"
-) and platform.system() == "Darwin":
-    tensorflow_os = "tensorflow-macos>=2.10.0,<2.21"
-else:
-    tensorflow_os = "tensorflow>=2.12.0,<2.21"
 
 with open("README.md", "r") as fh:
     long_description = fh.read()
@@ -30,21 +21,20 @@ setuptools.setup(
     packages=setuptools.find_packages(),
     license="MIT",
     install_requires=[
-        tensorflow_os,
+        "numpy>=1.24",
+        "onnxruntime>=1.17",
         "opencv-python",
-        "pystow",
+        "pillow",
         "pillow-heif",
-        "pyyaml",
+        "pystow",
     ],
-    package_data={"DECIMER": ["efficientnetv2/*.*"]},
     classifiers=[
-        "Programming Language :: Python :: 3.9",
-        "Programming Language :: Python :: 3.10",
         "Programming Language :: Python :: 3.11",
         "Programming Language :: Python :: 3.12",
+        "Programming Language :: Python :: 3.13",
         "Programming Language :: Python :: 3 :: Only",
         "License :: OSI Approved :: MIT License",
         "Operating System :: OS Independent",
     ],
-    python_requires=">=3.9",
+    python_requires=">=3.11",
 )

@@ -7,13 +7,13 @@ from typing import Tuple
 import pystow
 import tensorflow as tf
 
-import DECIMER.config as config
+import decimer_v2_model.config as config
 import DECIMER.pre_process as pre_process
-import DECIMER.Transformer_decoder as Transformer_decoder
+import decimer_v2_model.Transformer_decoder as Transformer_decoder
 import DECIMER.utils as utils
 
 if int(tf.__version__.split(".")[1]) <= 10:
-    import DECIMER.Efficient_Net_encoder as Efficient_Net_encoder
+    import decimer_v2_model.Efficient_Net_encoder as Efficient_Net_encoder
 else:
     raise ImportError("Please use tensorflow 2.10 when working with the checkpoints.")
 

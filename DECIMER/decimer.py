@@ -1,89 +1,92 @@
-import logging
-import os
 import pickle
 import sys
 import threading
 import warnings
+from collections import OrderedDict
+from collections import defaultdict
+from pathlib import Path
 from typing import List
 from typing import Tuple
 from typing import Union
 
-# Defaults that decimer has always set, applied before TensorFlow is imported.
-# A value that the user has already set is kept.
-# Silence TensorFlow C++ log messages - not recommended if your model is not working properly.
-os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
-# Run on the first GPU, unless the user selected other GPUs (or none).
-os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0")
+import numpy as np
 
-import numpy as np  # noqa: E402
-import pystow  # noqa: E402
-import tensorflow as tf  # noqa: E402
-
-import DECIMER.pre_process as pre_process  # noqa: E402
-import DECIMER.utils as utils  # noqa: E402
-
-# Silence tensorflow model loading warnings.
-logging.getLogger("absl").setLevel("ERROR")
-
-
-# ============================================================================
-# Keras 2 to Keras 3 Compatibility Layer
-# ============================================================================
-class KerasCompatibilityUnpickler(pickle.Unpickler):
-    """Custom unpickler to handle Keras 2.x tokenizers in Keras 3 environment.
-
-    This handles the module path changes between Keras 2 and Keras 3:
-    - keras.preprocessing.text -> tensorflow.keras.preprocessing.text
-    """
-
-    def find_class(self, module, name):
-        # Redirect old Keras 2.x imports to TensorFlow Keras
-        if module.startswith("keras."):
-            module = module.replace("keras.", "tensorflow.keras.")
-        return super().find_class(module, name)
-
-
-def load_tokenizer(tokenizer_path: str) -> object:
-    """Load tokenizer with Keras 2/3 compatibility.
-
-    Args:
-        tokenizer_path (str): Path to the pickled tokenizer file
-
-    Returns:
-        tokenizer: Loaded tokenizer object
-    """
-    try:
-        # Try standard pickle load first (for Keras 3 tokenizers)
-        with open(tokenizer_path, "rb") as f:
-            return pickle.load(f)
-    except ModuleNotFoundError as e:
-        if "keras.preprocessing" in str(e):
-            # Use compatibility unpickler for Keras 2.x tokenizers
-            with open(tokenizer_path, "rb") as f:
-                return KerasCompatibilityUnpickler(f).load()
-        else:
-            raise
-
-
-# Set the absolute path
-HERE = os.path.dirname(os.path.abspath(__file__))
-
-# Allow GPU memory to grow as much as needed.
-# This allows us to run multiple instances of inference in the same GPU.
-gpus = tf.config.experimental.list_physical_devices("GPU")
-for gpu in gpus:
-    tf.config.experimental.set_memory_growth(gpu, True)
+import DECIMER.pre_process as pre_process
+import DECIMER.utils as utils
+from DECIMER import runtime
+from DECIMER.tokenizer import Tokenizer
+from DECIMER.v2_onnx import V2OnnxModel
 
 # The models are NOT downloaded or loaded when this module is imported. They are
 # downloaded (if missing) and loaded the first time they are needed, either by the
 # first predict_SMILES() call or by an explicit load_models(), and cached afterwards.
-# They live in $PYSTOW_HOME/DECIMER-V2/ (PYSTOW_HOME defaults to ~/.data), read when
+# They live in $PYSTOW_HOME/DECIMER-V3/ (PYSTOW_HOME defaults to ~/.data), read when
 # the models are first needed. A directory that already holds them is used as it is,
-# without any network access.
+# without any network access. DECIMER_MODEL_DIR points to model folders that are
+# used as they are and never downloaded.
+_V2_FILES = ("encoder.onnx", "decoder_init.onnx", "decoder_step.onnx", "tokenizer.json")
+
+# The v2 models as ONNX files (exported with training/export_v2/export_onnx.py).
+# The SHA-256 belongs to these exact zip files; a new export gives other bytes
+# (same numbers), so a re-export needs a new checksum. An empty URL means the zip
+# file is not published yet.
+V2_MODEL_SPECS = {
+    "DECIMER": runtime.ModelSpec(
+        folder="decimer_v2_printed_onnx",
+        url="",
+        sha256="33169cc78f39976e8e57c044b0e5df429e502af95e6378adae49e673c6632534",
+        files=_V2_FILES,
+    ),
+    "DECIMER_HandDrawn": runtime.ModelSpec(
+        folder="decimer_v2_hand_drawn_onnx",
+        url="",
+        sha256="845faa32179669d43161cf34e11fc2cd71e4c4aa01462d2cab34abc47394870c",
+        files=_V2_FILES,
+    ),
+}
+
+# The TensorFlow SavedModels of decimer 2.x. decimer 3 does not use them; the names
+# are kept for code that reads them.
 model_urls = {
     "DECIMER": "https://zenodo.org/record/8300489/files/models.zip",
     "DECIMER_HandDrawn": "https://zenodo.org/records/10781330/files/DECIMER_HandDrawn_model.zip",
 }
+
+
+class _TokenizerUnpickler(pickle.Unpickler):
+    """Reads the pickled Keras Tokenizer of decimer 2.x into the Tokenizer stand-in,
+    without TensorFlow. Refuses every other class."""
+
+    _ALLOWED = {
+        ("collections", "OrderedDict"): OrderedDict,
+        ("collections", "defaultdict"): defaultdict,
+        ("builtins", "dict"): dict,
+        ("builtins", "list"): list,
+        ("builtins", "int"): int,
+    }
+
+    def find_class(self, module, name):
+        if name == "Tokenizer" and module.endswith("preprocessing.text"):
+            return Tokenizer
+        if (module, name) in self._ALLOWED:
+            return self._ALLOWED[(module, name)]
+        raise pickle.UnpicklingError(f"refusing to load {module}.{name}")
+
+
+def load_tokenizer(tokenizer_path: str) -> Tokenizer:
+    """Load a DECIMER tokenizer.
+
+    Args:
+        tokenizer_path (str): tokenizer.json (decimer 3), or the tokenizer_SMILES.pkl
+            file of a decimer 2.x model (read without TensorFlow).
+
+    Returns:
+        Tokenizer: with index_word and word_index as before.
+    """
+    if str(tokenizer_path).endswith(".json"):
+        return Tokenizer.from_json(tokenizer_path)
+    with open(tokenizer_path, "rb") as f:
+        return _TokenizerUnpickler(f).load()
 
 
 def _get_default_path():
@@ -92,42 +95,40 @@ def _get_default_path():
     Looked up when the models are first needed, so that PYSTOW_HOME can still be set
     after DECIMER was imported. Nothing is created here.
     """
-    return pystow.join("DECIMER-V2", ensure_exists=False)
+    return runtime.pystow.join(runtime.PYSTOW_MODULE, ensure_exists=False)
 
 
-def get_models(model_urls: dict):
-    """Download and load models from the provided URLs.
+def get_models(model_urls: dict = None):
+    """Download (if missing) and load the tokenizer and both models at once.
 
-    This function downloads models from the provided URLs to a default location,
-    then loads tokenizers and TensorFlow saved models. It loads everything at once
-    and does not touch the cached models of predict_SMILES(); most callers want
-    load_models() instead.
+    Most callers want load_models() instead. This function does not touch the cached
+    models of predict_SMILES().
 
     Args:
-        model_urls (dict): A dictionary containing model names as keys and their corresponding URLs as values.
+        model_urls (dict): ignored since decimer 3.0 (the models are ONNX files now);
+            kept so that old calls still work.
 
     Returns:
-        tuple: A tuple containing loaded tokenizer and TensorFlow saved models.
-            - tokenizer (object): Tokenizer for DECIMER model.
-            - DECIMER_V2 (tf.saved_model): TensorFlow saved model for DECIMER.
-            - DECIMER_Hand_drawn (tf.saved_model): TensorFlow saved model for DECIMER HandDrawn.
+        tuple: (tokenizer, DECIMER_V2, DECIMER_Hand_drawn). The models are callable
+            like the TensorFlow SavedModels of decimer 2.x.
     """
-    # Download models to a default location
-    model_paths = utils.ensure_models(
-        default_path=_get_default_path(), model_urls=model_urls
-    )
+    if model_urls is not None:
+        warnings.warn(
+            "get_models(model_urls) ignores model_urls since decimer 3.0",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+    return _load_tokenizer(), _load_model("DECIMER"), _load_model("DECIMER_HandDrawn")
 
-    # Load tokenizers
-    tokenizer_path = os.path.join(
-        model_paths["DECIMER"], "assets", "tokenizer_SMILES.pkl"
-    )
-    tokenizer = load_tokenizer(tokenizer_path)
 
-    # Load DECIMER models
-    DECIMER_V2 = tf.saved_model.load(model_paths["DECIMER"])
-    DECIMER_Hand_drawn = tf.saved_model.load(model_paths["DECIMER_HandDrawn"])
-
-    return tokenizer, DECIMER_V2, DECIMER_Hand_drawn
+def _model_folder(model_name: str) -> Path:
+    spec = V2_MODEL_SPECS[model_name]
+    if not spec.url and not runtime.model_dir(spec).joinpath(spec.files[0]).is_file():
+        raise RuntimeError(
+            f"The ONNX files of the {model_name} model are not published yet. Set "
+            f"DECIMER_MODEL_DIR to a directory that contains {spec.folder}/."
+        )
+    return runtime.ensure_model(spec)
 
 
 def _load_tokenizer():
@@ -135,22 +136,12 @@ def _load_tokenizer():
 
     The tokenizer of the printed-structure model decodes the output of both models.
     """
-    model_paths = utils.ensure_models(
-        default_path=_get_default_path(),
-        model_urls={"DECIMER": model_urls["DECIMER"]},
-    )
-    return load_tokenizer(
-        os.path.join(model_paths["DECIMER"], "assets", "tokenizer_SMILES.pkl")
-    )
+    return load_tokenizer(_model_folder("DECIMER") / "tokenizer.json")
 
 
-def _load_saved_model(model_name: str):
-    """Ensure the files of one model are present, then load its SavedModel."""
-    model_paths = utils.ensure_models(
-        default_path=_get_default_path(),
-        model_urls={model_name: model_urls[model_name]},
-    )
-    return tf.saved_model.load(model_paths[model_name])
+def _load_model(model_name: str):
+    """Ensure the files of one model are present, then open it with ONNX Runtime."""
+    return V2OnnxModel(_model_folder(model_name))
 
 
 # Module-level names that are filled on first use. Once loaded, an object is stored
@@ -158,8 +149,8 @@ def _load_saved_model(model_name: str):
 # import, so `from DECIMER.decimer import tokenizer, DECIMER_V2` keeps working.
 _lazy_loaders = {
     "tokenizer": _load_tokenizer,
-    "DECIMER_V2": lambda: _load_saved_model("DECIMER"),
-    "DECIMER_Hand_drawn": lambda: _load_saved_model("DECIMER_HandDrawn"),
+    "DECIMER_V2": lambda: _load_model("DECIMER"),
+    "DECIMER_Hand_drawn": lambda: _load_model("DECIMER_HandDrawn"),
 }
 _load_lock = threading.RLock()
 
@@ -212,18 +203,18 @@ def load_models(printed: bool = True, hand_drawn: bool = False) -> None:
             _lazy("DECIMER_Hand_drawn")
 
 
-def detokenize_output(predicted_array: int) -> str:
+def detokenize_output(predicted_array) -> str:
     """This function takes the predicted tokens from the DECIMER model and
     returns the decoded SMILES string.
 
     Args:
-        predicted_array (int): Predicted tokens from DECIMER
+        predicted_array: Predicted tokens from DECIMER, shape (1, n)
 
     Returns:
         (str): SMILES representation of the molecule
     """
     index_word = _lazy("tokenizer").index_word
-    outputs = [index_word[i] for i in predicted_array[0].numpy()]
+    outputs = [index_word[int(i)] for i in np.asarray(predicted_array)[0]]
     prediction = (
         "".join([str(elem) for elem in outputs])
         .replace("<start>", "")
@@ -233,8 +224,8 @@ def detokenize_output(predicted_array: int) -> str:
 
 
 def detokenize_output_add_confidence(
-    predicted_array: tf.Tensor,
-    confidence_array: tf.Tensor,
+    predicted_array,
+    confidence_array,
 ) -> List[Tuple[str, float]]:
     """This function takes the predicted array of tokens as well as the
     confidence values returned by the Transformer Decoder and returns a list of
@@ -242,19 +233,21 @@ def detokenize_output_add_confidence(
     confidence value.
 
     Args:
-        predicted_array (tf.Tensor): Transformer Decoder output array (predicted tokens)
+        predicted_array: Transformer Decoder output array (predicted tokens), shape (1, n)
+        confidence_array: confidence value of each token, shape (n,)
 
     Returns:
-        str: SMILES string
+        list: (token, confidence value) for each token
     """
     index_word = _lazy("tokenizer").index_word
-    predicted_tokens = predicted_array[0].numpy()
+    predicted_tokens = np.asarray(predicted_array)[0]
+    confidence_values = np.asarray(confidence_array)
     prediction_with_confidence = [
         (
-            index_word[predicted_tokens[i]],
-            confidence_array[i].numpy(),
+            index_word[int(predicted_tokens[i])],
+            confidence_values[i],
         )
-        for i in range(len(confidence_array))
+        for i in range(len(confidence_values))
     ]
     # remove the start token, and the end token if the model predicted one (an
     # output cut at the maximum length has no end token)
@@ -270,14 +263,14 @@ def detokenize_output_add_confidence(
     return decoded_prediction_with_confidence
 
 
-def _warn_if_cut_off(predicted_array: tf.Tensor) -> None:
+def _warn_if_cut_off(predicted_array) -> None:
     """Warn if the model stopped at its maximum output length (no end token)."""
     index_word = _lazy("tokenizer").index_word
-    last_token = predicted_array[0, -1].numpy()
-    if index_word.get(last_token) != "<end>":
+    predicted = np.asarray(predicted_array)
+    if index_word.get(int(predicted[0, -1])) != "<end>":
         warnings.warn(
             "The prediction reached the maximum output length of the model "
-            f"({predicted_array.shape[-1] - 1} tokens) and is probably cut off. "
+            f"({predicted.shape[-1] - 1} tokens) and is probably cut off. "
             "The SMILES string is incomplete. See "
             "https://github.com/Kohulan/DECIMER-Image_Transformer/issues/127",
             UserWarning,
@@ -311,7 +304,11 @@ def predict_SMILES(
     # (the tokenizer, and the printed or the hand-drawn model); later calls reuse them.
     _lazy("tokenizer")
     model = _lazy("DECIMER_Hand_drawn" if hand_drawn else "DECIMER_V2")
-    predicted_tokens, confidence_values = model(tf.constant(chemical_structure))
+    # A model that a user assigned to this module (for example a TensorFlow
+    # SavedModel) works too: its outputs are read as numpy arrays.
+    predicted_tokens, confidence_values = model(chemical_structure)
+    predicted_tokens = np.asarray(predicted_tokens)
+    confidence_values = np.asarray(confidence_values)
     _warn_if_cut_off(predicted_tokens)
 
     predicted_SMILES = utils.decoder(detokenize_output(predicted_tokens))

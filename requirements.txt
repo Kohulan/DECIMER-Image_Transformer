@@ -1,5 +1,6 @@
+numpy>=1.24
+onnxruntime>=1.17
 opencv-python
+pillow
 pillow-heif
 pystow
-pyyaml
-tensorflow>=2.12.0,<2.21

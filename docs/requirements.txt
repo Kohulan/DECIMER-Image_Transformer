@@ -5,8 +5,8 @@ opencv-python
 pillow_heif
 pre-commit
 pystow
-pyyaml
 sphinx-autodoc-typehints
 sphinx_material
 sphinx_rtd_theme
-tensorflow>=2.6.3
+onnxruntime>=1.17
+pillow

@@ -9,7 +9,6 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-import tensorflow as tf
 from PIL import Image
 
 import DECIMER.decimer as decimer_module
@@ -22,7 +21,7 @@ CAFFEINE = TESTS / "caffeine.png"
 
 def check_model_input(tensor):
     assert tuple(tensor.shape) == (512, 512, 3)
-    assert tensor.dtype == tf.float32
+    assert tensor.dtype == np.float32
     assert np.isfinite(np.asarray(tensor)).all()
 
 
@@ -70,14 +69,15 @@ def test_heif_input(tmp_path):
 # ---------------------------------------------------------------------------
 class FakeModel:
     def __call__(self, image):
-        return tf.constant([[1, 2, 3, 4]]), tf.constant([0.0, 0.9, 0.9, 0.9])
+        return np.array([[1, 2, 3, 4]], np.int32), np.array([0.0, 0.9, 0.9, 0.9], np.float32)
 
 
 @pytest.fixture
 def fake_models(monkeypatch):
     tokenizer = SimpleNamespace(index_word={1: "<start>", 2: "C", 3: "O", 4: "<end>"})
-    monkeypatch.setattr(decimer_module, "tokenizer", tokenizer, raising=False)
-    monkeypatch.setattr(decimer_module, "DECIMER_V2", FakeModel(), raising=False)
+    # setitem on the module dict: getattr() would load the real model first
+    monkeypatch.setitem(vars(decimer_module), "tokenizer", tokenizer)
+    monkeypatch.setitem(vars(decimer_module), "DECIMER_V2", FakeModel())
 
 
 def test_cli_prints_the_smiles(fake_models, monkeypatch, capsys):
