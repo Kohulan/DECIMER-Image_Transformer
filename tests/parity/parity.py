@@ -4,7 +4,7 @@ For every image in tests/parity/images/ (and a few numpy-array inputs) it record
 - the SHA-256 of the preprocessed image tensor (pre_process.decode_image),
 - the SMILES and the per-token confidence values of the printed-structure model,
 - the SMILES and the per-token confidence values of the hand-drawn model,
-- that predict_SMILES without confidence gives the same SMILES.
+- that predict_SMILES(model="v2") without confidence gives the same SMILES.
 
 Confidence values are stored as exact float hex strings, so the default check is
 bit-for-bit. The reference file golden_2.8.1.json was written with the unchanged
@@ -36,7 +36,6 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 sys.path.insert(0, str(REPO))
 
-import cv2  # noqa: E402
 import PIL  # noqa: E402
 try:  # TensorFlow is optional: decimer 3 runs without it.
     import tensorflow as tf  # noqa: E402
@@ -102,7 +101,7 @@ def run():
             record[f"{model}_smiles"] = smiles
             record[f"{model}_confidence"] = exact(confidence)
         record["printed_plain_smiles_equal"] = (
-            predict_SMILES(image) == record["printed_smiles"]
+            predict_SMILES(image, model="v2") == record["printed_smiles"]
         )
         results[name] = record
         print(
@@ -118,7 +117,6 @@ def environment():
         "python": platform.python_version(),
         "tensorflow": tf.__version__ if tf is not None else None,
         "pillow": PIL.__version__,
-        "opencv": cv2.__version__,
         "numpy": np.__version__,
         "machine": platform.machine(),
     }
