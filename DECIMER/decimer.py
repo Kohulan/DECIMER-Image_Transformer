@@ -47,17 +47,21 @@ V2_MODEL_SPECS = {
 
 # The DECIMER 3 model as ONNX files (exported with training/export_v3/). Its
 # decimer3.json lists the post-processing rules. An empty URL: not published yet.
-V3_MODEL_SPEC = runtime.ModelSpec(
-    folder="decimer_v3_onnx",
-    url="",
-    sha256="",
-    files=("encoder.onnx", "encoder.onnx.data", "step.onnx", "step.onnx.data", "decimer3.json"),
+_V3_FILES = ("encoder.onnx", "encoder.onnx.data", "step.onnx", "step.onnx.data", "decimer3.json")
+# The default DECIMER 3 model ("auto", "v3"): checkpoint OPEN 90, trained on openly
+# licensed data only.
+V3_MODEL_SPEC = runtime.ModelSpec(folder="decimer_v3_onnx", url="", sha256="", files=_V3_FILES)
+# The optional DECIMER 3 model (model="v3-nc"): more accurate, but its training data
+# includes a CC BY-NC-SA dataset, so the model download has a non-commercial licence.
+V3_NC_MODEL_SPEC = runtime.ModelSpec(
+    folder="decimer_v3_nc_onnx", url="", sha256="", files=_V3_FILES
 )
 # hand_drawn=True uses DECIMER 3 only if it beats the DECIMER 2 hand-drawn model on
 # the 5,088-image hand-drawn benchmark (checked before each release); else DECIMER 2.
-# Exact match on the 5,088 images: DECIMER 3 78.5 %, DECIMER 2 hand-drawn 72.5 %.
+# Exact match on the 5,088 images: DECIMER 3 75.9 % (v3-nc: 78.5 %), DECIMER 2
+# hand-drawn 72.5 %.
 V3_FOR_HAND_DRAWN = True
-MODEL_CHOICES = ("auto", "v3", "v2")
+MODEL_CHOICES = ("auto", "v3", "v3-nc", "v2")
 
 # The TensorFlow SavedModels of decimer 2.x. decimer 3 does not use them; the names
 # are kept for code that reads them.
@@ -135,8 +139,11 @@ def get_models(model_urls: dict = None):
     return _load_tokenizer(), _load_model("DECIMER"), _load_model("DECIMER_HandDrawn")
 
 
+_V3_SPECS = {"DECIMER_3": V3_MODEL_SPEC, "DECIMER_3_NC": V3_NC_MODEL_SPEC}
+
+
 def _model_folder(model_name: str) -> Path:
-    spec = V3_MODEL_SPEC if model_name == "DECIMER_3" else V2_MODEL_SPECS[model_name]
+    spec = _V3_SPECS.get(model_name) or V2_MODEL_SPECS[model_name]
     if not spec.url and not runtime.model_dir(spec).joinpath(spec.files[0]).is_file():
         raise RuntimeError(
             f"The ONNX files of the {model_name} model are not published yet. Set "
@@ -145,11 +152,12 @@ def _model_folder(model_name: str) -> Path:
     return runtime.ensure_model(spec)
 
 
-def _load_v3_model():
-    """Ensure the DECIMER 3 files are present, then open them with ONNX Runtime."""
+def _load_v3_model(model_name: str = "DECIMER_3"):
+    """Ensure the files of a DECIMER 3 model are present, then open them with ONNX
+    Runtime. model_name: "DECIMER_3" (default model) or "DECIMER_3_NC" (v3-nc)."""
     from DECIMER.v3.model import V3OnnxModel
 
-    return V3OnnxModel(_model_folder("DECIMER_3"))
+    return V3OnnxModel(_model_folder(model_name))
 
 
 def _load_tokenizer():
@@ -173,6 +181,7 @@ _lazy_loaders = {
     "DECIMER_V2": lambda: _load_model("DECIMER"),
     "DECIMER_Hand_drawn": lambda: _load_model("DECIMER_HandDrawn"),
     "DECIMER_3": _load_v3_model,
+    "DECIMER_3_NC": lambda: _load_v3_model("DECIMER_3_NC"),
 }
 _load_lock = threading.RLock()
 
@@ -195,7 +204,7 @@ def _lazy(name: str):
 
 
 def __getattr__(name: str):
-    """Load tokenizer, DECIMER_V2, DECIMER_Hand_drawn and DECIMER_3 on first access."""
+    """Load tokenizer, DECIMER_V2, DECIMER_Hand_drawn, DECIMER_3 and DECIMER_3_NC on first access."""
     if name == "default_path":
         return _get_default_path()
     if name in _lazy_loaders:
@@ -351,8 +360,10 @@ def predict_SMILES(
             confidence values.
         hand_drawn (bool): Flag to indicate whether the molecule in the image is hand-drawn.
         model (str): "auto" (default): DECIMER 3 (also for hand_drawn=True), except
-            for confidence=True, which uses DECIMER 2. "v3": always DECIMER 3. "v2":
-            the DECIMER 2 models of decimer 2.x (printed, or hand-drawn with
+            for confidence=True, which uses DECIMER 2. "v3": always DECIMER 3.
+            "v3-nc": the more accurate DECIMER 3 model whose training data includes
+            a CC BY-NC-SA dataset (non-commercial licence; a separate download).
+            "v2": the DECIMER 2 models of decimer 2.x (printed, or hand-drawn with
             hand_drawn=True).
         output (str): "smiles" (default): plain SMILES; R-group atoms are "*".
             "cxsmiles": CXSMILES, with R-group labels and other extensions in the
@@ -375,7 +386,7 @@ def predict_SMILES(
     if output not in ("smiles", "cxsmiles"):
         raise ValueError(f"output must be 'smiles' or 'cxsmiles', not {output!r}")
     if confidence:
-        if model == "v3":
+        if model in ("v3", "v3-nc"):
             raise ValueError(
                 "DECIMER 3 gives no confidence values; use model='v2' for them"
             )
@@ -393,7 +404,7 @@ def predict_SMILES(
     from DECIMER.v3 import prep as v3_prep
 
     trimmed = v3_prep.trim_image(image_input)  # an unreadable image fails here, before any download
-    v3_model = _lazy("DECIMER_3")
+    v3_model = _lazy("DECIMER_3_NC" if model == "v3-nc" else "DECIMER_3")
     smiles, cut_off = v3_pipeline.predict(
         v3_model, image_input, trimmed, postprocess=postprocess, output=output
     )

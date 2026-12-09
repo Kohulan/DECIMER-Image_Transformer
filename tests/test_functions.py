@@ -34,3 +34,7 @@ def test_imagetosmileshanddrawn():
     expected_result = "CN1C=NC2=C1C(=O)N(C)C(=O)N2C"
     actual_result = predict_SMILES(img_path, hand_drawn=True)
     assert expected_result == actual_result
+
+
+def test_imagetosmiles_v3_nc():
+    assert predict_SMILES(CAFFEINE, model="v3-nc") == "CN1C=NC2=C1C(=O)N(C)C(=O)N2C"

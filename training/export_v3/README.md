@@ -60,23 +60,43 @@ After a passing check the tool writes:
 - `OUT/<name>.zip.sha256`;
 - `OUT/<name>.json`: summary with the check rows, sizes, versions and arguments.
 
-## Command used for the 853k development model
+## Commands used for the decimer 3.0 models
+
+The default model (`model="v3"`, folder `decimer_v3_onnx`, checkpoint OPEN 90):
 
 ```
 cd DECIMER-Image_Transformer
 A=/home/kohulan/DECIMER_v3_release_artifacts
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/home/kohulan/DECIMER_V3 JAX_PLATFORMS=cpu \
 taskset -c 8-15 python training/export_v3/export_onnx.py \
+  --checkpoint $A/ckpt_m7_open90_rv3_575000/575000 \
+  --run-config $A/ckpt_m7_open90_rv3_575000/config.json \
+  --vocab $A/v3_onnx_dev/vocab_chembl37_mg4.json \
+  --out $A/v3_package_open90 --name decimer_v3_onnx \
+  --postprocess hybrid_c,p2,m7 \
+  --postprocess-note "as the cluster benchmark run pred_m7_open90_rv3_575000_hybC_p2_m7all" \
+  --model-note "DECIMER 3, checkpoint m7_open90_rv3 step 575000 (OPEN 90: trained on openly licensed data only)" \
+  --checkpoint-label "m7_open90_rv3 step 575000" \
+  --check-tfrecord $A/bench_ref/tfr/test_trim_hand_drawn --check-n 16
+```
+
+The non-commercial model (`model="v3-nc"`, folder `decimer_v3_nc_onnx`, checkpoint 853k):
+
+```
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/home/kohulan/DECIMER_V3 JAX_PLATFORMS=cpu \
+taskset -c 8-15 python training/export_v3/export_onnx.py \
   --checkpoint $A/ckpt_m7_v2all_us_rv3_853000/853000 \
   --run-config $A/ckpt_m7_v2all_us_rv3_853000/run_config.json \
   --vocab $A/v3_onnx_dev/vocab_chembl37_mg4.json \
-  --out $A/v3_package_export --name decimer_v3_onnx \
+  --out $A/v3_package_nc --name decimer_v3_nc_onnx \
   --postprocess hybrid_c,p2 \
   --postprocess-note "as the cluster benchmark run pred_m7_v2all_us_rv3_853000_hybC_p2 (no m7 rules for this checkpoint)" \
-  --model-note "DECIMER 3, checkpoint m7_v2all_us_rv3 step 853000 (development model; the shipped checkpoint is chosen before the release)" \
+  --model-note "DECIMER 3 non-commercial model (model=\"v3-nc\"), checkpoint m7_v2all_us_rv3 step 853000. Its training data includes a CC BY-NC-SA dataset: see the licence of the model download." \
   --checkpoint-label "m7_v2all_us_rv3 step 853000" \
   --check-tfrecord $A/bench_ref/tfr/test_trim_hand_drawn --check-n 16
 ```
+
+Both passed the check (16/16 images, step-0 logit diff 4.2e-05 and 5.3e-05).
 
 To compare a new export with an earlier folder:
 

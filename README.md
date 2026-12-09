@@ -102,13 +102,15 @@ print(f"🎉 Decoded SMILES: {SMILES}")
 
 - `predict_SMILES()` uses the DECIMER 3 model by default. Your code does not change.
 - New keyword options, all with defaults:
-  - `model="auto"` (default), `"v3"` or `"v2"`. `"v2"` gives the DECIMER 2 models of decimer 2.x.
+  - `model="auto"` (default), `"v3"`, `"v3-nc"` or `"v2"`. `"v2"` gives the DECIMER 2 models of decimer 2.x.
+    `"v3-nc"` gives a more accurate DECIMER 3 model with a non-commercial licence (see below).
   - `output="smiles"` (default) or `"cxsmiles"`. CXSMILES keeps R-group labels and other extensions in the
     `|...|` field; plain SMILES writes R-group atoms as `*`.
   - `postprocess=True` (default): the post-processing rules of the model (a second preprocessing pass when the
     first prediction needs it, abbreviations written out as atoms). Uses RDKit.
 - `hand_drawn=True` also uses DECIMER 3: it is better on hand-drawn images than the DECIMER 2 hand-drawn model
-  (exact match on 5,088 hand-drawn images: 78.5 % vs 72.5 %). `hand_drawn=True, model="v2"` gives the old model.
+  (exact match on 5,088 hand-drawn images: 75.9 % vs 72.5 %; `"v3-nc"`: 78.5 %). `hand_drawn=True, model="v2"`
+  gives the old model.
 - `confidence=True` still works: it uses the DECIMER 2 model and gives a `DeprecationWarning`. DECIMER 3 gives no
   confidence values.
 - No TensorFlow. All models run on ONNX Runtime (CPU). Python 3.11 or newer.
@@ -117,6 +119,16 @@ print(f"🎉 Decoded SMILES: {SMILES}")
 predict_SMILES("image.png", output="cxsmiles")   # DECIMER 3, CXSMILES
 predict_SMILES("image.png", model="v2")          # DECIMER 2, as in decimer 2.x
 ```
+
+#### The two DECIMER 3 models
+
+| `model=` | Training data | Licence of the model weights | Exact match, 5,088 hand-drawn images |
+|---|---|---|---|
+| `"auto"`, `"v3"` (default) | openly licensed data only ("OPEN 90") | open (see the Zenodo record) | 75.9 % |
+| `"v3-nc"` | includes a CC BY-NC-SA dataset | non-commercial (see the Zenodo record) | 78.5 % |
+
+The package code is MIT licensed. `model="v3-nc"` is a separate download (about 800 MB) and is used only when you
+ask for it. Check its licence before you use it in a commercial setting.
 
 The command line takes the same options:
 
@@ -146,6 +158,7 @@ downloaded from Zenodo the first time they are needed and cached afterwards:
 - The first `predict_SMILES(...)` call downloads the DECIMER 3 model (about 800 MB) if it is missing, loads it,
   and keeps it in memory. Later calls reuse it.
 - A DECIMER 2 model (about 280 MB each) is only downloaded when it is used (`model="v2"` or `confidence=True`).
+  The same holds for the `model="v3-nc"` model (about 800 MB).
 - To pay for the download and the loading at a time of your choosing (at the start of a server, or when building an
   image), call `load_models()` once. `load_models(hand_drawn=True, v2=True)` also loads the DECIMER 2 models.
 
@@ -158,8 +171,8 @@ SMILES = DECIMER.predict_SMILES("path/to/your/chemical/masterpiece.jpg")
 
 The models are ONNX files and run on ONNX Runtime (CPU); TensorFlow is not needed. They are stored in
 `$PYSTOW_HOME/DECIMER-V3/` (`~/.data/DECIMER-V3/` by default), where `PYSTOW_HOME` is read when the models are first
-needed. A directory that already holds `decimer_v3_onnx/` (and, for the DECIMER 2 models, `decimer_v2_printed_onnx/`
-and `decimer_v2_hand_drawn_onnx/`) is used as it is, without any network access, so an image with pre-installed models
+needed. A directory that already holds `decimer_v3_onnx/` (and, for the other models, `decimer_v3_nc_onnx/`,
+`decimer_v2_printed_onnx/` and `decimer_v2_hand_drawn_onnx/`) is used as it is, without any network access, so an image with pre-installed models
 works offline. `DECIMER_MODEL_DIR` points to a directory with these folders that is used as it is and never
 downloaded into. `DECIMER_NUM_THREADS` sets the CPU threads of each model (default: up to 4).
 

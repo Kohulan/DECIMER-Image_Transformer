@@ -46,13 +46,22 @@ def models(monkeypatch):
         return v3
 
     monkeypatch.setitem(decimer_module._lazy_loaders, "DECIMER_3", load_v3)
+    v3_nc = FakeV3(texts=("<cxsmi>CCO</cxsmi>",))
+
+    def load_v3_nc():
+        loads.append("DECIMER_3_NC")
+        return v3_nc
+
+    monkeypatch.setitem(decimer_module._lazy_loaders, "DECIMER_3_NC", load_v3_nc)
     monkeypatch.setitem(vars(decimer_module), "tokenizer",
                         SimpleNamespace(index_word={1: "<start>", 2: "C", 3: "O", 4: "<end>"}))
     monkeypatch.setitem(vars(decimer_module), "DECIMER_V2", FakeV2())
     monkeypatch.setitem(vars(decimer_module), "DECIMER_Hand_drawn", FakeV2())
-    vars(decimer_module).pop("DECIMER_3", None)
-    yield SimpleNamespace(v3=v3, loads=loads)
-    vars(decimer_module).pop("DECIMER_3", None)
+    for name in ("DECIMER_3", "DECIMER_3_NC"):
+        vars(decimer_module).pop(name, None)
+    yield SimpleNamespace(v3=v3, v3_nc=v3_nc, loads=loads)
+    for name in ("DECIMER_3", "DECIMER_3_NC"):
+        vars(decimer_module).pop(name, None)
 
 
 def test_default_is_decimer_3_plain_smiles(models):
@@ -133,3 +142,17 @@ def test_load_models_loads_decimer_3_once(models):
     load_models()
     predict_SMILES(IMAGE)
     assert models.loads == ["DECIMER_3"]
+
+
+def test_v3_nc_uses_the_non_commercial_model_only_when_asked_for(models):
+    assert predict_SMILES(IMAGE) == "CO*"
+    assert models.loads == ["DECIMER_3"]
+    assert predict_SMILES(IMAGE, model="v3-nc") == "CCO"
+    assert predict_SMILES(IMAGE, model="v3-nc", hand_drawn=True) == "CCO"
+    assert models.loads == ["DECIMER_3", "DECIMER_3_NC"]
+
+
+def test_v3_nc_gives_no_confidence_values(models):
+    with pytest.raises(ValueError):
+        predict_SMILES(IMAGE, confidence=True, model="v3-nc")
+    assert models.loads == []

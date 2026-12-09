@@ -5,7 +5,8 @@ import DECIMER.decimer as decimer_module
 
 pytestmark = pytest.mark.release
 
-SPECS = dict(decimer_module.V2_MODEL_SPECS, DECIMER_3=decimer_module.V3_MODEL_SPEC)
+SPECS = dict(decimer_module.V2_MODEL_SPECS, DECIMER_3=decimer_module.V3_MODEL_SPEC,
+             DECIMER_3_NC=decimer_module.V3_NC_MODEL_SPEC)
 
 
 @pytest.mark.parametrize("name", sorted(SPECS))
