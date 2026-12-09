@@ -1,5 +1,4 @@
 import io
-import cv2
 import numpy as np
 
 from PIL import Image
@@ -166,6 +165,16 @@ def remove_transparent(image: Union[str, np.ndarray]) -> Image.Image:
     return handle_image_path(image_path=image)
 
 
+def _bgr_to_grey(im_np: np.ndarray) -> np.ndarray:
+    """cv2.cvtColor(im_np, cv2.COLOR_BGR2GRAY) in numpy, for uint8 images with 3 or 4
+    channels: the same 15-bit fixed-point weights and rounding, so the output is
+    byte-identical (checked on all 2**24 colours against OpenCV 5.1.0). As in
+    decimer 2.x, channel 0 counts as blue and a 4th channel is ignored."""
+    c = im_np[..., :3].astype(np.uint32)
+    grey = c[..., 0] * 3735 + c[..., 1] * 19235 + c[..., 2] * 9798 + 16384
+    return (grey >> 15).astype(np.uint8)
+
+
 def get_bnw_image(image):
     """
     converts images to black and white
@@ -174,8 +183,7 @@ def get_bnw_image(image):
     """
 
     im_np = np.asarray(image)
-    grayscale = cv2.cvtColor(im_np, cv2.COLOR_BGR2GRAY)
-    # (thresh, im_bw) = cv2.threshold(grayscale, 128, 255, cv2.THRESH_BINARY | cv2.THRESH_OTSU)
+    grayscale = _bgr_to_grey(im_np)
     im_pil = Image.fromarray(grayscale)
     enhancer = ImageEnhance.Contrast(im_pil)
     im_output = enhancer.enhance(1.8)

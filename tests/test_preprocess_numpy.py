@@ -40,3 +40,22 @@ def test_gaussian_resize_is_bit_identical_to_tensorflow(shape):
     out = gaussian_resize(image, (512, 512))
     assert np.array_equal(out, expected[..., 0])
     assert np.array_equal(gaussian_resize(np.repeat(image[..., None], 3, -1), (512, 512)), expected)
+
+
+def test_grey_conversion_matches_opencv_values():
+    """Values of cv2.cvtColor(..., COLOR_BGR2GRAY) (OpenCV 5.1.0) for RGBA pixels."""
+    from DECIMER.pre_process import _bgr_to_grey
+
+    colours = np.array([[[0, 0, 0, 255], [255, 255, 255, 255], [255, 0, 0, 255],
+                         [0, 255, 0, 255], [0, 0, 255, 255], [12, 200, 77, 0],
+                         [1, 2, 3, 4], [128, 128, 127, 9]]], np.uint8)
+    assert _bgr_to_grey(colours).tolist() == [[0, 255, 29, 150, 76, 142, 2, 128]]
+    assert _bgr_to_grey(colours[..., :3]).tolist() == [[0, 255, 29, 150, 76, 142, 2, 128]]
+
+
+def test_grey_conversion_matches_opencv_when_installed():
+    cv2 = pytest.importorskip("cv2")
+    from DECIMER.pre_process import _bgr_to_grey
+
+    image = np.random.default_rng(0).integers(0, 256, (512, 512, 4), dtype=np.uint8)
+    assert np.array_equal(_bgr_to_grey(image), cv2.cvtColor(image, cv2.COLOR_BGR2GRAY))

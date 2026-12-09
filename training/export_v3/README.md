@@ -18,7 +18,7 @@ Files:
   presets, the flax model and the coordinate-block tokens). Nothing in it is changed.
 - Python 3.11 with jax and jaxlib 0.10.2, flax 0.12.8, orbax-checkpoint 0.12.9,
   jax2onnx 0.19.2, onnx 1.23.2 and onnxruntime 1.32.0 (the versions used so far), plus
-  the DECIMER package requirements (pillow, pillow-heif, pystow, opencv, rdkit). TensorFlow
+  the DECIMER package requirements (pillow, pillow-heif, pystow, rdkit). TensorFlow
   is not needed.
 - The training run's `run_config.json`, its orbax checkpoint step folder (or a params
   `.npz` with flattened `a/b/c` keys), and its base vocabulary JSON (mg4 for model 7).

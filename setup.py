@@ -23,7 +23,6 @@ setuptools.setup(
     install_requires=[
         "numpy>=1.24",
         "onnxruntime>=1.17",
-        "opencv-python",
         "pillow",
         "pillow-heif",
         "pystow",
