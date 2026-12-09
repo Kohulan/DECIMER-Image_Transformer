@@ -55,7 +55,8 @@ V3_MODEL_SPEC = runtime.ModelSpec(
 )
 # hand_drawn=True uses DECIMER 3 only if it beats the DECIMER 2 hand-drawn model on
 # the 5,088-image hand-drawn benchmark (checked before each release); else DECIMER 2.
-V3_FOR_HAND_DRAWN = False
+# Exact match on the 5,088 images: DECIMER 3 78.5 %, DECIMER 2 hand-drawn 72.5 %.
+V3_FOR_HAND_DRAWN = True
 MODEL_CHOICES = ("auto", "v3", "v2")
 
 # The TensorFlow SavedModels of decimer 2.x. decimer 3 does not use them; the names
@@ -213,7 +214,7 @@ def load_models(printed: bool = True, hand_drawn: bool = False, v2: bool = False
         printed (bool): Load the model for printed chemical structures, which is the
             default model of predict_SMILES (DECIMER 3 since decimer 3.0).
         hand_drawn (bool): Also load the model that predict_SMILES(hand_drawn=True)
-            uses.
+            uses. With v2=True, also the DECIMER 2 hand-drawn model.
         v2 (bool): Also load the DECIMER 2 printed-structure model (model="v2" or
             confidence=True).
     """
@@ -223,7 +224,7 @@ def load_models(printed: bool = True, hand_drawn: bool = False, v2: bool = False
         if hand_drawn:
             if V3_FOR_HAND_DRAWN:
                 _lazy("DECIMER_3")
-            else:
+            if v2 or not V3_FOR_HAND_DRAWN:
                 _lazy("tokenizer")
                 _lazy("DECIMER_Hand_drawn")
         if v2:
@@ -349,10 +350,10 @@ def predict_SMILES(
             value)) from the DECIMER 2 model, as in decimer 2.x. DECIMER 3 gives no
             confidence values.
         hand_drawn (bool): Flag to indicate whether the molecule in the image is hand-drawn.
-        model (str): "auto" (default): DECIMER 3, except where DECIMER 2 is still
-            used (hand_drawn=True while DECIMER 3 is not better there, and
-            confidence=True). "v3": always DECIMER 3. "v2": the DECIMER 2 models of
-            decimer 2.x (printed, or hand-drawn with hand_drawn=True).
+        model (str): "auto" (default): DECIMER 3 (also for hand_drawn=True), except
+            for confidence=True, which uses DECIMER 2. "v3": always DECIMER 3. "v2":
+            the DECIMER 2 models of decimer 2.x (printed, or hand-drawn with
+            hand_drawn=True).
         output (str): "smiles" (default): plain SMILES; R-group atoms are "*".
             "cxsmiles": CXSMILES, with R-group labels and other extensions in the
             |...| field (DECIMER 3 only; DECIMER 2 gives plain SMILES).

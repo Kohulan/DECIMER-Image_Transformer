@@ -26,7 +26,7 @@ from DECIMER import runtime
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 IMAGE = str(Path(__file__).resolve().parent / "caffeine.png")
-LAZY_NAMES = ("tokenizer", "DECIMER_V2", "DECIMER_Hand_drawn")
+LAZY_NAMES = ("tokenizer", "DECIMER_V2", "DECIMER_Hand_drawn", "DECIMER_3")
 
 PRINTED = decimer_module.V2_MODEL_SPECS["DECIMER"].folder
 HAND_DRAWN = decimer_module.V2_MODEL_SPECS["DECIMER_HandDrawn"].folder
@@ -111,6 +111,8 @@ def recorded(tmp_path, monkeypatch):
     monkeypatch.setattr(runtime.pystow, "ensure", fake_ensure)
     monkeypatch.setattr(decimer_module, "V2OnnxModel", fake_model)
     monkeypatch.setattr(decimer_module, "load_tokenizer", fake_load_tokenizer)
+    monkeypatch.setitem(decimer_module._lazy_loaders, "DECIMER_3",
+                        lambda: record.loads.append("DECIMER_3"))
 
     def forget_loaded_models():
         for name in LAZY_NAMES:
@@ -182,18 +184,18 @@ def test_hand_drawn_model_is_fetched_and_loaded_only_when_asked_for(recorded):
     assert HAND_DRAWN_URL not in recorded.downloads
     assert HAND_DRAWN not in recorded.loads
 
-    assert predict_SMILES(IMAGE, hand_drawn=True) == "CO"
+    assert predict_SMILES(IMAGE, hand_drawn=True, model="v2") == "CO"
     assert recorded.downloads == [PRINTED_URL, HAND_DRAWN_URL]
     assert recorded.loads == [PRINTED, HAND_DRAWN]
 
-    predict_SMILES(IMAGE, hand_drawn=True)
+    predict_SMILES(IMAGE, hand_drawn=True, model="v2")
     assert recorded.downloads == [PRINTED_URL, HAND_DRAWN_URL]
     assert recorded.loads == [PRINTED, HAND_DRAWN]
 
 
 def test_hand_drawn_first_does_not_load_the_printed_model(recorded):
     """The tokenizer needs the printed model's files, but not the printed model itself."""
-    predict_SMILES(IMAGE, hand_drawn=True)
+    predict_SMILES(IMAGE, hand_drawn=True, model="v2")
     assert recorded.loads == [HAND_DRAWN]
     assert PRINTED_URL in recorded.downloads
 
@@ -212,7 +214,7 @@ def test_prepopulated_model_directory_is_used_without_network(recorded):
     recorded.download_error = AssertionError("downloaded although the files exist")
 
     assert predict_SMILES(IMAGE, model="v2") == "CO"
-    assert predict_SMILES(IMAGE, hand_drawn=True) == "CO"
+    assert predict_SMILES(IMAGE, hand_drawn=True, model="v2") == "CO"
 
     assert recorded.downloads == []
     assert recorded.loads == [PRINTED, HAND_DRAWN]
@@ -256,13 +258,22 @@ def test_load_models_with_hand_drawn_loads_everything_decimer_2_8_0_loaded_at_im
 ):
     load_models(printed=False, hand_drawn=True, v2=True)
     assert recorded.downloads == [PRINTED_URL, HAND_DRAWN_URL]
-    assert sorted(recorded.loads) == sorted([HAND_DRAWN, PRINTED])
+    assert sorted(recorded.loads) == sorted(["DECIMER_3", HAND_DRAWN, PRINTED])
 
     load_models(printed=False, hand_drawn=True, v2=True)
-    assert len(recorded.loads) == 2
+    assert len(recorded.loads) == 3
 
 
 def test_load_models_without_the_printed_model(recorded):
+    load_models(printed=False, hand_drawn=True)
+    assert recorded.loads == ["DECIMER_3"]
+    assert recorded.downloads == []
+
+
+def test_load_models_hand_drawn_loads_the_old_model_if_decimer_3_is_not_used(
+    recorded, monkeypatch
+):
+    monkeypatch.setattr(decimer_module, "V3_FOR_HAND_DRAWN", False)
     load_models(printed=False, hand_drawn=True)
     assert recorded.loads == [HAND_DRAWN]
 

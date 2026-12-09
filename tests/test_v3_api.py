@@ -71,11 +71,12 @@ def test_v2_is_still_reachable(models):
     assert models.loads == []
 
 
-def test_hand_drawn_uses_decimer_2_until_decimer_3_wins(models, monkeypatch):
-    assert predict_SMILES(IMAGE, hand_drawn=True) == "CO"
-    monkeypatch.setattr(decimer_module, "V3_FOR_HAND_DRAWN", True)
+def test_hand_drawn_uses_decimer_3_and_the_old_model_stays_reachable(models, monkeypatch):
+    assert decimer_module.V3_FOR_HAND_DRAWN
     assert predict_SMILES(IMAGE, hand_drawn=True) == "CO*"
     assert predict_SMILES(IMAGE, hand_drawn=True, model="v2") == "CO"
+    monkeypatch.setattr(decimer_module, "V3_FOR_HAND_DRAWN", False)
+    assert predict_SMILES(IMAGE, hand_drawn=True) == "CO"
 
 
 def test_confidence_uses_decimer_2_with_a_deprecation_warning(models):

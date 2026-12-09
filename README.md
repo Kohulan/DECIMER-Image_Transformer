@@ -107,7 +107,8 @@ print(f"🎉 Decoded SMILES: {SMILES}")
     `|...|` field; plain SMILES writes R-group atoms as `*`.
   - `postprocess=True` (default): the post-processing rules of the model (a second preprocessing pass when the
     first prediction needs it, abbreviations written out as atoms). Uses RDKit.
-- `hand_drawn=True` uses the DECIMER 2 hand-drawn model while it is the better model for hand-drawn images.
+- `hand_drawn=True` also uses DECIMER 3: it is better on hand-drawn images than the DECIMER 2 hand-drawn model
+  (exact match on 5,088 hand-drawn images: 78.5 % vs 72.5 %). `hand_drawn=True, model="v2"` gives the old model.
 - `confidence=True` still works: it uses the DECIMER 2 model and gives a `DeprecationWarning`. DECIMER 3 gives no
   confidence values.
 - No TensorFlow. All models run on ONNX Runtime (CPU). Python 3.11 or newer.
@@ -136,8 +137,7 @@ downloaded from Zenodo the first time they are needed and cached afterwards:
 
 - The first `predict_SMILES(...)` call downloads the DECIMER 3 model (about 800 MB) if it is missing, loads it,
   and keeps it in memory. Later calls reuse it.
-- A DECIMER 2 model (about 280 MB each) is only downloaded when it is used (`model="v2"`, `hand_drawn=True`,
-  `confidence=True`).
+- A DECIMER 2 model (about 280 MB each) is only downloaded when it is used (`model="v2"` or `confidence=True`).
 - To pay for the download and the loading at a time of your choosing (at the start of a server, or when building an
   image), call `load_models()` once. `load_models(hand_drawn=True, v2=True)` also loads the DECIMER 2 models.
 
