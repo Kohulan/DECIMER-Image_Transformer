@@ -1,12 +1,13 @@
 furo
 nbsphinx
 numpy>=1.19
+onnxruntime>=1.17
 opencv-python
+pillow
 pillow_heif
 pre-commit
 pystow
+rdkit
 sphinx-autodoc-typehints
 sphinx_material
 sphinx_rtd_theme
-onnxruntime>=1.17
-pillow
