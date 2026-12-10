@@ -143,3 +143,17 @@ def test_create_session_runs_a_model(tmp_path):
     session = runtime.create_session(tmp_path / "model.onnx", threads=1)
     (out,) = session.run(None, {"x": np.array([1.0, 2.5], dtype=np.float32)})
     assert out.tolist() == [2.0, 5.0]
+
+
+def test_unpublished_model_needs_its_files(model_zip, fake_pystow):
+    """An empty URL: a complete folder is used, a missing or partial one is a clear error."""
+    from dataclasses import replace
+
+    spec = replace(model_zip[0], url="")
+    with pytest.raises(RuntimeError, match="not published yet"):
+        runtime.ensure_model(spec, verbose=False)
+    assert fake_pystow[0] == []
+    folder = runtime.model_dir(spec)
+    folder.mkdir(parents=True)
+    _tiny_onnx(folder / "model.onnx")
+    assert runtime.ensure_model(spec, verbose=False) == folder

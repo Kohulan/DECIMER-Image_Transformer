@@ -170,9 +170,17 @@ def _bgr_to_grey(im_np: np.ndarray) -> np.ndarray:
     channels: the same 15-bit fixed-point weights and rounding, so the output is
     byte-identical (checked on all 2**24 colours against OpenCV 5.1.0). As in
     decimer 2.x, channel 0 counts as blue and a 4th channel is ignored."""
-    c = im_np[..., :3].astype(np.uint32)
-    grey = c[..., 0] * 3735 + c[..., 1] * 19235 + c[..., 2] * 9798 + 16384
-    return (grey >> 15).astype(np.uint8)
+    # In-place uint32 steps: fewer full-size temporary arrays than one expression.
+    grey = im_np[..., 0].astype(np.uint32)
+    grey *= 3735
+    tmp = im_np[..., 1].astype(np.uint32)
+    tmp *= 19235
+    grey += tmp
+    np.multiply(im_np[..., 2], np.uint32(9798), out=tmp, dtype=np.uint32)
+    grey += tmp
+    grey += 16384
+    grey >>= 15
+    return grey.astype(np.uint8)
 
 
 def get_bnw_image(image):
@@ -252,29 +260,33 @@ def decode_image(image_path: Union[str, np.ndarray]):
     Returns:
         np.ndarray: float32 array of shape (512, 512, 3), the model input.
     """
-    img = remove_transparent(image_path)
+    return _to_model_input(_prepare(image_path))
+
+
+def _prepare(image: Union[str, np.ndarray]) -> Image.Image:
+    """The DECIMER 2 Pillow steps, before the resize. DECIMER 3 (hybrid rule C)
+    uses the same steps, so keep both on this one function."""
+    img = remove_transparent(image)
     img = increase_contrast(img)
     img = get_bnw_image(img)
     img = get_resize(img)
     img = delete_empty_borders(img)
     img = central_square_image(img)
-    img = increase_brightness(img)
-    img = _to_model_input(img)
-    return img
+    return increase_brightness(img)
 
 
-def _to_model_input(image: Image.Image) -> np.ndarray:
-    """Convert the preprocessed Pillow image to the model input: a float32 array of
-    shape (512, 512, 3), resized with a Gaussian kernel (antialiased) and normalized.
-
-    Gives the same values as the TensorFlow steps of decimer 2.x
-    (tf.image.decode_png(channels=3), then tf.image.resize(method="gaussian",
-    antialias=True), then normalization).
-    """
+def _resize_512(image: Image.Image) -> np.ndarray:
+    """Resize the prepared Pillow image to float32 (512, 512, 3) with a Gaussian
+    kernel (antialiased), as tf.image.decode_png(channels=3) followed by
+    tf.image.resize(method="gaussian", antialias=True) in decimer 2.x."""
     if image.mode == "L":
         # A grayscale image becomes 3 identical channels, so resize it once.
         gray = gaussian_resize(np.asarray(image), (512, 512))
-        resized = np.repeat(gray[..., None], 3, axis=-1)
-    else:
-        resized = gaussian_resize(np.asarray(image.convert("RGB")), (512, 512))
-    return _normalize_image(resized)
+        return np.repeat(gray[..., None], 3, axis=-1)
+    return gaussian_resize(np.asarray(image.convert("RGB")), (512, 512))
+
+
+def _to_model_input(image: Image.Image) -> np.ndarray:
+    """Convert the prepared Pillow image to the model input: float32 (512, 512, 3),
+    resized and normalized, with the same values as the TensorFlow steps of 2.x."""
+    return _normalize_image(_resize_512(image))

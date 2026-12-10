@@ -94,6 +94,11 @@ def ensure_model(spec: ModelSpec, verbose: bool = True) -> Path:
     marker = folder / _MARKER
     if _complete(folder, spec) and (not marker.is_file() or marker.read_text() == source):
         return folder
+    if not spec.url:
+        raise RuntimeError(
+            f"The ONNX files of the DECIMER model {spec.folder} are not published yet. "
+            f"Set DECIMER_MODEL_DIR to a directory that contains {spec.folder}/."
+        )
 
     if verbose:
         print(f"Downloading the DECIMER model {spec.folder} to {folder.parent} ...")

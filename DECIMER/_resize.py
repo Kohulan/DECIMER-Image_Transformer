@@ -87,7 +87,9 @@ def gaussian_resize(image, size):
     scale_h = _F(_F(out_h) / _F(in_h))
     scale_w = _F(_F(out_w) / _F(in_w))
     col_starts, col_w = _spans(out_w, in_w, scale_w)
-    row_starts, row_w = _spans(out_h, in_h, scale_h)
+    # Square in and out (the usual case): the row spans equal the column spans.
+    row_starts, row_w = ((col_starts, col_w) if (out_h, in_h) == (out_w, in_w)
+                         else _spans(out_h, in_h, scale_h))
     # TF resamples rows first (intermediate: out_h x in_w), then columns.
     inter = _gather(image.astype(_F), row_starts, row_w, axis=0)
     return _gather(inter, col_starts, col_w, axis=1)

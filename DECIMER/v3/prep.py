@@ -17,10 +17,9 @@ the input handling changed (a path, a numpy array or a Pillow image).
 from typing import Union
 
 import numpy as np
-from PIL import Image
+from PIL import Image, UnidentifiedImageError
 
 from DECIMER import pre_process
-from DECIMER._resize import gaussian_resize
 
 SIZE = 512
 MARGIN = 0.05  # white margin on each side when the molecule is scaled to fill the frame
@@ -36,12 +35,8 @@ def _open(image: ImageInput) -> Image.Image:
         return Image.fromarray(image)
     try:
         return Image.open(image)
-    except Exception as error:  # HEIF and other formats that need pillow-heif
-        if type(error).__name__ != "UnidentifiedImageError":
-            raise
-        from pillow_heif import register_heif_opener
-
-        register_heif_opener()
+    except UnidentifiedImageError:  # HEIF and other formats that need pillow-heif
+        pre_process.register_heif_opener()
         return Image.open(image)
 
 
@@ -65,7 +60,8 @@ def _load_grey(image: ImageInput) -> np.ndarray:
             im = im.convert("RGB")
         im = im.convert("RGBA")
         im = Image.alpha_composite(Image.new("RGBA", im.size, (255, 255, 255, 255)), im)
-        g = np.asarray(im)[..., :3].min(axis=2)
+        a = np.asarray(im)
+        g = np.minimum(np.minimum(a[..., 0], a[..., 1]), a[..., 2])  # faster than .min(axis=2)
     g = np.ascontiguousarray(g, dtype=np.uint8)
     if g.ndim != 2 or g.size == 0:
         return np.full((1, 1), 255, np.uint8)
@@ -199,17 +195,7 @@ def dec_image(image: ImageInput) -> np.ndarray:
     Returns uint8 (512, 512, 3)."""
     if isinstance(image, Image.Image):
         image = np.asarray(image)
-    img = pre_process.remove_transparent(image)
-    img = pre_process.increase_contrast(img)
-    img = pre_process.get_bnw_image(img)
-    img = pre_process.get_resize(img)
-    img = pre_process.delete_empty_borders(img)
-    img = pre_process.central_square_image(img)
-    img = pre_process.increase_brightness(img)
-    if img.mode == "L":
-        resized = gaussian_resize(np.asarray(img), (SIZE, SIZE))[..., None].repeat(3, axis=-1)
-    else:
-        resized = gaussian_resize(np.asarray(img.convert("RGB")), (SIZE, SIZE))
+    resized = pre_process._resize_512(pre_process._prepare(image))
     return np.clip(np.round(resized), 0, 255).astype(np.uint8)
 
 

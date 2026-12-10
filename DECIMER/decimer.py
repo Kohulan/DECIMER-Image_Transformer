@@ -70,6 +70,7 @@ V3_NC_MODEL_SPEC = runtime.ModelSpec(
 # hand-drawn 72.5 %.
 V3_FOR_HAND_DRAWN = True
 MODEL_CHOICES = ("auto", "v3", "v3-nc", "v2")
+OUTPUT_CHOICES = ("smiles", "cxsmiles")
 
 # The TensorFlow SavedModels of decimer 2.x. decimer 3 does not use them; the names
 # are kept for code that reads them.
@@ -151,13 +152,7 @@ _V3_SPECS = {"DECIMER_3": V3_MODEL_SPEC, "DECIMER_3_NC": V3_NC_MODEL_SPEC}
 
 
 def _model_folder(model_name: str) -> Path:
-    spec = _V3_SPECS.get(model_name) or V2_MODEL_SPECS[model_name]
-    if not spec.url and not runtime.model_dir(spec).joinpath(spec.files[0]).is_file():
-        raise RuntimeError(
-            f"The ONNX files of the {model_name} model are not published yet. Set "
-            f"DECIMER_MODEL_DIR to a directory that contains {spec.folder}/."
-        )
-    return runtime.ensure_model(spec)
+    return runtime.ensure_model(_V3_SPECS.get(model_name) or V2_MODEL_SPECS[model_name])
 
 
 def _load_v3_model(model_name: str = "DECIMER_3"):
@@ -391,7 +386,7 @@ def predict_SMILES(
     """
     if model not in MODEL_CHOICES:
         raise ValueError(f"model must be one of {MODEL_CHOICES}, not {model!r}")
-    if output not in ("smiles", "cxsmiles"):
+    if output not in OUTPUT_CHOICES:
         raise ValueError(f"output must be 'smiles' or 'cxsmiles', not {output!r}")
     if confidence:
         if model in ("v3", "v3-nc"):
@@ -447,7 +442,7 @@ def main():
     parser.add_argument("--hand-drawn", action="store_true",
                         help="the structure is hand-drawn (predict_SMILES hand_drawn=True)")
     parser.add_argument("--model", choices=MODEL_CHOICES, default="auto")
-    parser.add_argument("--output", choices=("smiles", "cxsmiles"), default="smiles")
+    parser.add_argument("--output", choices=OUTPUT_CHOICES, default="smiles")
     parser.add_argument("--no-postprocess", action="store_true",
                         help="DECIMER 3 only: skip the post-processing rules")
     args = parser.parse_args()
