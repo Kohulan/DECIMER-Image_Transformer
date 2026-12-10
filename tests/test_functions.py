@@ -38,3 +38,9 @@ def test_imagetosmileshanddrawn():
 
 def test_imagetosmiles_v3_nc():
     assert predict_SMILES(CAFFEINE, model="v3-nc") == "CN1C=NC2=C1C(=O)N(C)C(=O)N2C"
+
+
+def test_imagetosmileshanddrawn_v2():
+    """The DECIMER 2 hand-drawn model stays reachable (and its zip is downloaded)."""
+    expected_result = "CN1C=NC2=C1C(=O)N(C)C(=O)N2C"
+    assert predict_SMILES(CAFFEINE, hand_drawn=True, model="v2") == expected_result
