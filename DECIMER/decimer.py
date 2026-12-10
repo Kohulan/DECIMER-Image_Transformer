@@ -320,7 +320,7 @@ def _warn_if_cut_off(predicted_array) -> None:
             "The SMILES string is incomplete. See "
             "https://github.com/Kohulan/DECIMER-Image_Transformer/issues/127",
             UserWarning,
-            stacklevel=3,
+            stacklevel=4,  # _warn_if_cut_off <- _predict_v2 <- predict_SMILES <- caller
         )
 
 
@@ -430,7 +430,7 @@ def predict_SMILES(
 def main():
     """Command line: print the SMILES of one image.
 
-    decimer IMAGE [--hand-drawn] [--model auto|v3|v2] [--output smiles|cxsmiles]
+    decimer IMAGE [--hand-drawn] [--model auto|v3|v3-nc|v2] [--output smiles|cxsmiles]
                   [--no-postprocess]
 
     The options are those of predict_SMILES. Without an image, print the usage.

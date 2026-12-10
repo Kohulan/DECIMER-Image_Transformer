@@ -11,9 +11,11 @@ import tensorflow as tf
 import decimer_v2_model.config as config
 import decimer_v2_model.Efficient_Net_encoder as Efficient_Net_encoder
 import decimer_v2_model.Transformer_decoder as Transformer_decoder
-from DECIMER.pre_process import _normalize_image
 
 mpl.use("Agg")
+
+IMAGENET_MEAN = tf.constant([0.485, 0.456, 0.406], dtype=tf.float32)
+IMAGENET_STD = tf.constant([0.229, 0.224, 0.225], dtype=tf.float32)
 
 # Set TPUs
 
@@ -92,7 +94,9 @@ def decode_image(image_data):
         print(e)
         pass
     img = tf.image.resize(img, (299, 299))
-    img = _normalize_image(img)  # same as efficientnet.tfkeras.preprocess_input
+    # Same as efficientnet.tfkeras.preprocess_input (ImageNet mean/std, "torch" mode).
+    # TensorFlow ops, not numpy: this runs inside tf.data.map, on symbolic tensors.
+    img = (img / 255.0 - IMAGENET_MEAN) / IMAGENET_STD
     # img = tf.expand_dims(img, 0)
     # print(img)
     return img

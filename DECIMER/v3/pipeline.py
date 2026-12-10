@@ -62,16 +62,34 @@ def predict(model, image, trimmed: np.ndarray, postprocess: bool = True,
     """
     if output not in OUTPUTS:
         raise ValueError(f"output must be one of {OUTPUTS}, not {output!r}")
-    text, cut_off = model.predict_text(prep.to_model_input(trimmed))
     rules = model.postprocess_rules if postprocess else ()
-    if "hybrid_c" in rules and needs_second_pass(text):
-        dec_text, dec_cut_off = model.predict_text(prep.to_model_input(prep.dec_image(image)))
-        if choose(text, dec_text) == "dec":
-            text, cut_off = dec_text, dec_cut_off
+    m7_rules = None
+    if postprocess:
+        # A rule this package does not know (a typo, or a model newer than the
+        # package) would otherwise be skipped without a word.
+        unknown = [r for r in rules if r not in KNOWN_RULES]
+        if unknown:
+            raise ValueError(f"the model lists post-processing rules {unknown} that "
+                             f"this version of decimer does not know ({KNOWN_RULES})")
+        if "m7" in rules:
+            m7_rules = getattr(model, "m7_rules", None)
+            m7_rules = ORDER if m7_rules is None else m7_rules
+            unknown = [r for r in m7_rules if r not in ORDER]
+            if unknown:
+                raise ValueError(f"the model lists m7 rules {unknown} that this "
+                                 f"version of decimer does not know ({ORDER})")
+    text, cut_off = model.predict_text(prep.to_model_input(trimmed))
+    if "hybrid_c" in rules:
+        try:
+            if needs_second_pass(text):
+                dec_text, dec_cut_off = model.predict_text(
+                    prep.to_model_input(prep.dec_image(image)))
+                if choose(text, dec_text) == "dec":
+                    text, cut_off = dec_text, dec_cut_off
+        except Exception:
+            pass  # as for the other rules: a failing rule keeps the trim prediction
     if "p2" in rules:
         text = _keep_on_error(expand_abbrev, text)
     if "m7" in rules:
-        m7_rules = getattr(model, "m7_rules", None)
-        m7_rules = ORDER if m7_rules is None else m7_rules
         text = _keep_on_error(lambda t: apply_rules(t, m7_rules), text)
     return to_output(text, output), cut_off

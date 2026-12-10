@@ -95,6 +95,28 @@ def test_new_checksum_downloads_again(model_zip, fake_pystow):
     assert len(fake_pystow[0]) == 2
 
 
+def test_complete_folder_without_marker_is_used_offline(model_zip, fake_pystow):
+    """Models copied in by hand (no marker file) are used without any download."""
+    spec, _ = model_zip
+    folder = runtime.model_dir(spec)
+    folder.mkdir(parents=True)
+    _tiny_onnx(folder / "model.onnx")
+    assert runtime.ensure_model(spec, verbose=False) == folder
+    assert fake_pystow[0] == []
+    assert (folder / "model.onnx").is_file()
+
+
+def test_failed_refresh_keeps_the_old_folder(model_zip, fake_pystow):
+    """A new model version that cannot be downloaded leaves the old files in place."""
+    spec, _ = model_zip
+    folder = runtime.ensure_model(spec, verbose=False)
+    (folder / runtime._MARKER).write_text("old source\n")
+    fake_pystow[1].extend([b"bad", b"bad again"])
+    with pytest.raises(OSError, match="SHA-256"):
+        runtime.ensure_model(spec, verbose=False)
+    assert (folder / "model.onnx").is_file()
+
+
 def test_model_dir_override_never_downloads(tmp_path, monkeypatch, model_zip):
     spec, _ = model_zip
     monkeypatch.setenv("DECIMER_MODEL_DIR", str(tmp_path / "models"))

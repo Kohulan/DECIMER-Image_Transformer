@@ -75,8 +75,11 @@ def _download_checked(spec: ModelSpec, verbose: bool) -> Path:
 def ensure_model(spec: ModelSpec, verbose: bool = True) -> Path:
     """Return the folder of a model. Download and unpack it first if needed.
 
-    The folder is downloaded again when it is incomplete or when it came from a
-    different URL or checksum (a new model version).
+    A complete folder is used as it is, without any network access, unless its
+    marker file names a different URL or checksum (a new model version): then it is
+    downloaded again. A complete folder without a marker (models copied in by hand
+    or by an image build) is used as it is. The old folder is only removed once the
+    new zip file has been downloaded and checked, so a failed download keeps it.
     """
     folder = model_dir(spec)
     if os.environ.get("DECIMER_MODEL_DIR"):
@@ -89,14 +92,14 @@ def ensure_model(spec: ModelSpec, verbose: bool = True) -> Path:
 
     source = f"{spec.url}\n{spec.sha256}\n"
     marker = folder / _MARKER
-    if _complete(folder, spec) and marker.is_file() and marker.read_text() == source:
+    if _complete(folder, spec) and (not marker.is_file() or marker.read_text() == source):
         return folder
 
     if verbose:
         print(f"Downloading the DECIMER model {spec.folder} to {folder.parent} ...")
+    zip_path = _download_checked(spec, verbose)
     if folder.exists():
         shutil.rmtree(folder)
-    zip_path = _download_checked(spec, verbose)
     with zipfile.ZipFile(zip_path) as archive:
         archive.extractall(zip_path.parent)
     zip_path.unlink()

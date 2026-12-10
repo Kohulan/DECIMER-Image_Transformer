@@ -94,3 +94,18 @@ def test_m7_rules_from_the_model_config():
     assert "[C]" in run(radical, m7fix)
     lead = "<cxsmi>CC1=CC=C(C=C1)C2=C(C(=O)[Pb])N3C=CC=CC3=C2C</cxsmi>"
     assert "Pb" not in run(lead, m7fix)            # R1a is in m7fix
+
+
+@pytest.mark.parametrize("rules, m7_rules", [(("hybridc",), None), (("m7",), ("R9",))])
+def test_unknown_rules_in_the_model_config_raise(rules, m7_rules):
+    """A rule name this package does not know is an error, not silently skipped."""
+    from types import SimpleNamespace
+    from DECIMER.v3 import pipeline
+
+    model = SimpleNamespace(postprocess_rules=rules, m7_rules=m7_rules,
+                            predict_text=lambda x: ("<cxsmi>CC</cxsmi>", False))
+    with pytest.raises(ValueError, match="does not know"):
+        pipeline.predict(model, None, np.full((10, 10), 255, np.uint8))
+    # postprocess=False does not read the rules
+    assert pipeline.predict(model, None, np.full((10, 10), 255, np.uint8),
+                            postprocess=False) == ("CC", False)
