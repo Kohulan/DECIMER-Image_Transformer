@@ -81,23 +81,26 @@ taskset -c 8-15 python training/export_v3/export_onnx.py \
   --check-tfrecord $A/bench_ref/tfr/test_trim_hand_drawn --check-n 16
 ```
 
-The non-commercial model (`model="v3-nc"`, folder `decimer_v3_nc_onnx`, checkpoint 853k):
+The non-commercial model (`model="v3-nc"`, folder `decimer_v3_nc_onnx`): the release weight mix
+W(0.25) = 0.75 x model 7 (m7_v2all_us_rv3 step 853000) + 0.25 x M7F (hdc8b_m7f_us step 50000).
+It has the architecture of model 7, so it uses model 7's run_config:
 
 ```
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/home/kohulan/DECIMER_V3 JAX_PLATFORMS=cpu \
 taskset -c 8-15 python training/export_v3/export_onnx.py \
-  --checkpoint $A/ckpt_m7_v2all_us_rv3_853000/853000 \
+  --checkpoint $A/ckpt_v3_w025/1 \
   --run-config $A/ckpt_m7_v2all_us_rv3_853000/run_config.json \
   --vocab $A/v3_onnx_dev/vocab_chembl37_mg4.json \
-  --out $A/v3_package_nc --name decimer_v3_nc_onnx \
+  --out $A/v3_package_nc_w025 --name decimer_v3_nc_onnx \
   --postprocess hybrid_c,p2 \
-  --postprocess-note "as the cluster benchmark run pred_m7_v2all_us_rv3_853000_hybC_p2 (no m7 rules for this checkpoint)" \
-  --model-note "DECIMER 3 non-commercial model (model=\"v3-nc\"), checkpoint m7_v2all_us_rv3 step 853000. Its training data includes a CC BY-NC-SA dataset: see the licence of the model download." \
-  --checkpoint-label "m7_v2all_us_rv3 step 853000" \
+  --postprocess-note "as the cluster clean-up run analysis/pilot8/readout/finals/r2/r2w025full/hybC_p2 (hybrid C + P2, no m7 rules)" \
+  --model-note "DECIMER 3 non-commercial model (model=\"v3-nc\"), release W(0.25) = 0.75 x model 7 (m7_v2all_us_rv3 step 853000) + 0.25 x M7F (hdc8b_m7f_us step 50000), weight mix. Its training data includes a CC BY-NC-SA dataset: see the licence of the model download." \
+  --checkpoint-label "v3_w025 (0.75 m7_v2all_us_rv3@853000 + 0.25 hdc8b_m7f_us@50000)" \
   --check-tfrecord $A/bench_ref/tfr/test_trim_hand_drawn --check-n 16
 ```
 
-Both passed the check (16/16 images, step-0 logit diff 4.2e-05 and 5.3e-05).
+Both passed the check (16/16 images, step-0 logit diff 5.34e-05 for each model). The earlier
+non-commercial export of model 7 alone (step 853000) is replaced by W(0.25).
 
 To compare a new export with an earlier folder:
 

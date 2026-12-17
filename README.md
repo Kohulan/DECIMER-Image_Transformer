@@ -109,7 +109,7 @@ print(f"🎉 Decoded SMILES: {SMILES}")
   - `postprocess=True` (default): the post-processing rules of the model (a second preprocessing pass when the
     first prediction needs it, abbreviations written out as atoms). Uses RDKit.
 - `hand_drawn=True` also uses DECIMER 3: it is better on hand-drawn images than the DECIMER 2 hand-drawn model
-  (exact match on 5,088 hand-drawn images: 75.1 % vs 72.5 %; `"v3-nc"`: 78.5 %). `hand_drawn=True, model="v2"`
+  (exact match on 5,088 hand-drawn images: 75.1 % vs 72.5 %; `"v3-nc"`: 83.0 %). `hand_drawn=True, model="v2"`
   gives the old model.
 - `confidence=True` still works: it uses the DECIMER 2 model and gives a `DeprecationWarning`. DECIMER 3 gives no
   confidence values.
@@ -125,7 +125,7 @@ predict_SMILES("image.png", model="v2")          # DECIMER 2, as in decimer 2.x
 | `model=` | Training data | Licence of the model weights | Exact match, 5,088 hand-drawn images |
 |---|---|---|---|
 | `"auto"`, `"v3"` (default) | openly licensed data only ("OPEN 90") | open (see the Zenodo record) | 75.1 % |
-| `"v3-nc"` | includes a CC BY-NC-SA dataset | non-commercial (see the Zenodo record) | 78.5 % |
+| `"v3-nc"` | includes a CC BY-NC-SA dataset | non-commercial (see the Zenodo record) | 83.0 % |
 
 The package code is MIT licensed. `model="v3-nc"` is a separate download (about 800 MB) and is used only when you
 ask for it. Check its licence before you use it in a commercial setting.

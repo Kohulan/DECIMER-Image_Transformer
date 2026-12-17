@@ -3,7 +3,7 @@ and pack it.
 
 Needs: the DECIMER_V3 source tree on PYTHONPATH (decimer3_jax), this repository importable (it is put on sys.path
 here, for the DECIMER.v3 check), and jax, flax, orbax-checkpoint, jax2onnx, onnx, onnxruntime, pillow (+ the
-DECIMER package requirements). See README.md for the exact command used for the 853k development model.
+DECIMER package requirements). See README.md for the exact commands used for the release models.
 
     PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/path/to/DECIMER_V3 python training/export_v3/export_onnx.py \\
         --checkpoint CKPT/853000 --run-config CKPT/run_config.json --vocab vocab_chembl37_mg4.json \\
