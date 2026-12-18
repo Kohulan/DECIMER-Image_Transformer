@@ -5,7 +5,10 @@
 ### Deep Learning for Chemical Image Recognition using Efficient-Net V2 + Transformer
 
 <p align="center">
-  <img src="https://github.com/Kohulan/DECIMER-Image_Transformer/blob/master/DECIMER_V2.png?raw=true" alt="DECIMER Logo" width="600">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://github.com/Kohulan/DECIMER-Image_Transformer/blob/master/docs/_static/decimer_title_dark.svg?raw=true">
+    <img src="https://github.com/Kohulan/DECIMER-Image_Transformer/blob/master/docs/_static/decimer_title_light.svg?raw=true" alt="DECIMER Logo" width="800">
+  </picture>
 </p>
 
 [![License](https://img.shields.io/badge/License-MIT%202.0-blue.svg?style=for-the-badge)](https://opensource.org/licenses/MIT)
