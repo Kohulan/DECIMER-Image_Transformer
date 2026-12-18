@@ -96,7 +96,7 @@ def ensure_model(spec: ModelSpec, verbose: bool = True) -> Path:
         return folder
     if not spec.url:
         raise RuntimeError(
-            f"The ONNX files of the DECIMER model {spec.folder} are not published yet. "
+            f"The files of the DECIMER model {spec.folder} are not published yet. "
             f"Set DECIMER_MODEL_DIR to a directory that contains {spec.folder}/."
         )
 

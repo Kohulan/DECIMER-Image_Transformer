@@ -64,6 +64,23 @@ V3_NC_MODEL_SPEC = runtime.ModelSpec(
     sha256="8da1fc069a793c124afe8c77418b402896fc18080e7d4f37e8b8ce20e7db2cea",
     files=_V3_FILES,
 )
+# The same two DECIMER 3 models for the optional PyTorch backend (backend="torch",
+# pip install decimer[torch]): model.safetensors converted from the same checkpoints
+# with training/export_torch/convert.py, and the decimer3.json of the ONNX folder.
+# An empty URL: not published yet.
+_V3_TORCH_FILES = ("model.safetensors", "decimer3.json")
+V3_TORCH_MODEL_SPEC = runtime.ModelSpec(
+    folder="decimer_v3_torch",
+    url="",
+    sha256="d4b33f53f48739d952e67d335341c14b2b992ec395db49cc4476277ed65dfeab",
+    files=_V3_TORCH_FILES,
+)
+V3_NC_TORCH_MODEL_SPEC = runtime.ModelSpec(
+    folder="decimer_v3_nc_torch",
+    url="",
+    sha256="008f6dda5082d7ad6761755f7d16b945a2eff8ad5ef4a1aa4fb731403a279785",
+    files=_V3_TORCH_FILES,
+)
 # hand_drawn=True uses DECIMER 3 only if it beats the DECIMER 2 hand-drawn model on
 # the 5,088-image hand-drawn benchmark (checked before each release); else DECIMER 2.
 # Exact match on the 5,088 images: DECIMER 3 75.1 % (v3-nc: 83.0 %), DECIMER 2
@@ -71,6 +88,9 @@ V3_NC_MODEL_SPEC = runtime.ModelSpec(
 V3_FOR_HAND_DRAWN = True
 MODEL_CHOICES = ("auto", "v3", "v3-nc", "v2")
 OUTPUT_CHOICES = ("smiles", "cxsmiles")
+# How DECIMER 3 runs: "onnx" (ONNX Runtime, default) or "torch" (PyTorch, optional).
+# Both give the same predictions; the DECIMER 2 models are ONNX only.
+BACKEND_CHOICES = ("onnx", "torch")
 
 # The TensorFlow SavedModels of decimer 2.x. decimer 3 does not use them; the names
 # are kept for code that reads them.
@@ -148,7 +168,12 @@ def get_models(model_urls: dict = None):
     return _load_tokenizer(), _load_model("DECIMER"), _load_model("DECIMER_HandDrawn")
 
 
-_V3_SPECS = {"DECIMER_3": V3_MODEL_SPEC, "DECIMER_3_NC": V3_NC_MODEL_SPEC}
+_V3_SPECS = {
+    "DECIMER_3": V3_MODEL_SPEC,
+    "DECIMER_3_NC": V3_NC_MODEL_SPEC,
+    "DECIMER_3_TORCH": V3_TORCH_MODEL_SPEC,
+    "DECIMER_3_NC_TORCH": V3_NC_TORCH_MODEL_SPEC,
+}
 
 
 def _model_folder(model_name: str) -> Path:
@@ -156,11 +181,40 @@ def _model_folder(model_name: str) -> Path:
 
 
 def _load_v3_model(model_name: str = "DECIMER_3"):
-    """Ensure the files of a DECIMER 3 model are present, then open them with ONNX
-    Runtime. model_name: "DECIMER_3" (default model) or "DECIMER_3_NC" (v3-nc)."""
+    """Ensure the files of a DECIMER 3 model are present, then open them.
+
+    model_name: "DECIMER_3" (default model) or "DECIMER_3_NC" (v3-nc) on ONNX Runtime,
+    or the same names with "_TORCH" on PyTorch. Without torch, the PyTorch models fail
+    with an ImportError before anything is downloaded.
+    """
+    if model_name.endswith("_TORCH"):
+        from DECIMER.v3 import torch_model
+
+        torch_model.import_torch()
+        return torch_model.V3TorchModel(_model_folder(model_name))
     from DECIMER.v3.model import V3OnnxModel
 
     return V3OnnxModel(_model_folder(model_name))
+
+
+def _v3_name(model: str, backend: str) -> str:
+    """The lazy-loader name of a DECIMER 3 model: model "v3" / "v3-nc" (or "auto"),
+    backend "onnx" / "torch"."""
+    name = "DECIMER_3_NC" if model == "v3-nc" else "DECIMER_3"
+    return name + "_TORCH" if backend == "torch" else name
+
+
+def _check_backend(backend: str) -> None:
+    if backend not in BACKEND_CHOICES:
+        raise ValueError(f"backend must be one of {BACKEND_CHOICES}, not {backend!r}")
+
+
+def _v2_only_onnx(backend: str) -> None:
+    if backend != "onnx":
+        raise ValueError(
+            "the DECIMER 2 models (model='v2', confidence=True) run on ONNX Runtime only; "
+            "use backend='onnx' for them"
+        )
 
 
 def _load_tokenizer():
@@ -185,6 +239,8 @@ _lazy_loaders = {
     "DECIMER_Hand_drawn": lambda: _load_model("DECIMER_HandDrawn"),
     "DECIMER_3": _load_v3_model,
     "DECIMER_3_NC": lambda: _load_v3_model("DECIMER_3_NC"),
+    "DECIMER_3_TORCH": lambda: _load_v3_model("DECIMER_3_TORCH"),
+    "DECIMER_3_NC_TORCH": lambda: _load_v3_model("DECIMER_3_NC_TORCH"),
 }
 _load_lock = threading.RLock()
 
@@ -207,7 +263,7 @@ def _lazy(name: str):
 
 
 def __getattr__(name: str):
-    """Load tokenizer, DECIMER_V2, DECIMER_Hand_drawn, DECIMER_3 and DECIMER_3_NC on first access."""
+    """Load tokenizer, DECIMER_V2, DECIMER_Hand_drawn and the DECIMER_3* models on first access."""
     if name == "default_path":
         return _get_default_path()
     if name in _lazy_loaders:
@@ -215,7 +271,13 @@ def __getattr__(name: str):
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
-def load_models(printed: bool = True, hand_drawn: bool = False, v2: bool = False) -> None:
+def load_models(
+    printed: bool = True,
+    hand_drawn: bool = False,
+    v2: bool = False,
+    *,
+    backend: str = "onnx",
+) -> None:
     """Download (if missing) and load the models now, instead of at the first prediction.
 
     Call this once at start-up if the first predict_SMILES() call should not pay for
@@ -229,13 +291,16 @@ def load_models(printed: bool = True, hand_drawn: bool = False, v2: bool = False
             uses. With v2=True, also the DECIMER 2 hand-drawn model.
         v2 (bool): Also load the DECIMER 2 printed-structure model (model="v2" or
             confidence=True).
+        backend (str): "onnx" (default) or "torch": load the DECIMER 3 model for
+            predict_SMILES(backend=...). The DECIMER 2 models are always ONNX.
     """
+    _check_backend(backend)
     with _load_lock:
         if printed:
-            _lazy("DECIMER_3")
+            _lazy(_v3_name("v3", backend))
         if hand_drawn:
             if V3_FOR_HAND_DRAWN:
-                _lazy("DECIMER_3")
+                _lazy(_v3_name("v3", backend))
             if v2 or not V3_FOR_HAND_DRAWN:
                 _lazy("tokenizer")
                 _lazy("DECIMER_Hand_drawn")
@@ -353,6 +418,7 @@ def predict_SMILES(
     model: str = "auto",
     output: str = "smiles",
     postprocess: bool = True,
+    backend: str = "onnx",
 ) -> Union[str, Tuple[str, List[Tuple[str, float]]]]:
     """Predicts SMILES representation of a molecule depicted in the given image.
 
@@ -374,6 +440,10 @@ def predict_SMILES(
         postprocess (bool): DECIMER 3 only: apply the post-processing rules of the
             model (hybrid preprocessing rule C, abbreviation expansion, ...). Needs
             RDKit. Default True.
+        backend (str): How DECIMER 3 runs: "onnx" (default, ONNX Runtime) or
+            "torch" (PyTorch; needs pip install decimer[torch] and its own model
+            download). Both give the same predictions. The DECIMER 2 models
+            (model="v2", confidence=True) are ONNX only.
 
     Returns:
         str: SMILES representation of the molecule in the input image. With
@@ -388,11 +458,13 @@ def predict_SMILES(
         raise ValueError(f"model must be one of {MODEL_CHOICES}, not {model!r}")
     if output not in OUTPUT_CHOICES:
         raise ValueError(f"output must be 'smiles' or 'cxsmiles', not {output!r}")
+    _check_backend(backend)
     if confidence:
         if model in ("v3", "v3-nc"):
             raise ValueError(
                 "DECIMER 3 gives no confidence values; use model='v2' for them"
             )
+        _v2_only_onnx(backend)
         warnings.warn(
             "confidence=True uses the DECIMER 2 model and will be removed in a "
             "future release; DECIMER 3 gives no confidence values",
@@ -401,13 +473,14 @@ def predict_SMILES(
         )
         return _predict_v2(image_input, confidence=True, hand_drawn=hand_drawn)
     if model == "v2" or (model == "auto" and hand_drawn and not V3_FOR_HAND_DRAWN):
+        _v2_only_onnx(backend)
         return _predict_v2(image_input, confidence=False, hand_drawn=hand_drawn)
 
     from DECIMER.v3 import pipeline as v3_pipeline
     from DECIMER.v3 import prep as v3_prep
 
     trimmed = v3_prep.trim_image(image_input)  # an unreadable image fails here, before any download
-    v3_model = _lazy("DECIMER_3_NC" if model == "v3-nc" else "DECIMER_3")
+    v3_model = _lazy(_v3_name(model, backend))
     smiles, cut_off = v3_pipeline.predict(
         v3_model, image_input, trimmed, postprocess=postprocess, output=output
     )
@@ -426,7 +499,7 @@ def main():
     """Command line: print the SMILES of one image.
 
     decimer IMAGE [--hand-drawn] [--model auto|v3|v3-nc|v2] [--output smiles|cxsmiles]
-                  [--no-postprocess]
+                  [--no-postprocess] [--backend onnx|torch]
 
     The options are those of predict_SMILES. Without an image, print the usage.
     """
@@ -445,9 +518,13 @@ def main():
     parser.add_argument("--output", choices=OUTPUT_CHOICES, default="smiles")
     parser.add_argument("--no-postprocess", action="store_true",
                         help="DECIMER 3 only: skip the post-processing rules")
+    parser.add_argument("--backend", choices=BACKEND_CHOICES, default="onnx",
+                        help="DECIMER 3 on ONNX Runtime (default) or PyTorch "
+                             "(pip install decimer[torch])")
     args = parser.parse_args()
     print(predict_SMILES(args.image, hand_drawn=args.hand_drawn, model=args.model,
-                         output=args.output, postprocess=not args.no_postprocess))
+                         output=args.output, postprocess=not args.no_postprocess,
+                         backend=args.backend))
 
 
 if __name__ == "__main__":

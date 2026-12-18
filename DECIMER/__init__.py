@@ -25,6 +25,8 @@ Importing DECIMER does not download or load any model. The models are downloaded
 by calling ``load_models()``. They are ONNX files that run on ONNX Runtime (no
 TensorFlow), stored in ``$PYSTOW_HOME/DECIMER-V3/`` (``~/.data/DECIMER-V3/`` by
 default); a directory that already holds them is used without any network access.
+With ``predict_SMILES(..., backend="torch")`` (``pip install decimer[torch]``) DECIMER 3
+runs on PyTorch instead, from its own model download; the predictions are the same.
 
 For comments, bug reports, or feature ideas,
 please raise an issue on the GitHub repository.

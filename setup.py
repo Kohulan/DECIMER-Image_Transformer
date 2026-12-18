@@ -28,6 +28,10 @@ setuptools.setup(
         "pystow",
         "rdkit",
     ],
+    extras_require={
+        # the optional PyTorch backend: predict_SMILES(..., backend="torch")
+        "torch": ["torch>=2.1", "safetensors>=0.4"],
+    },
     classifiers=[
         "Programming Language :: Python :: 3.11",
         "Programming Language :: Python :: 3.12",
