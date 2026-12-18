@@ -27,10 +27,11 @@ from DECIMER import runtime
 CONFIG_FILE = "decimer3.json"
 
 
-class V3OnnxModel:
-    """DECIMER 3: model input (512, 512, 3) float32 in [-1, 1] -> record text."""
+class V3ModelBase:
+    """What every DECIMER 3 backend shares: decimer3.json, the record text and
+    predict_text(). A backend sets up the model and implements decode_ids()."""
 
-    def __init__(self, folder, threads: Optional[int] = None):
+    def __init__(self, folder):
         folder = Path(folder)
         self.folder = folder
         self.config = json.loads((folder / CONFIG_FILE).read_text())
@@ -40,13 +41,6 @@ class V3OnnxModel:
         self.start_id, self.end_id, self.pad_id = c["start_id"], c["end_id"], c["pad_id"]
         self.block_first_id = c["coord_block_first_id"]
         self.max_steps = c["max_decode_steps"]
-        self._encoder = runtime.create_session(folder / "encoder.onnx", threads)
-        self._step = runtime.create_session(folder / "step.onnx", threads)
-        inputs = {i.name: i for i in self._step.get_inputs()}
-        self.layers = sum(1 for name in inputs if name.startswith("ck"))
-        self._k_shape = tuple(inputs["k0"].shape)
-        self._v_shape = tuple(inputs["v0"].shape)
-        self._dtype = np.float16 if "float16" in inputs["k0"].type else np.float32
 
     @property
     def postprocess_rules(self) -> Sequence[str]:
@@ -57,6 +51,45 @@ class V3OnnxModel:
         """The m7 rules to apply, in their order (decimer3.json "m7_rules"); None: all."""
         rules = self.config.get("m7_rules")
         return None if rules is None else tuple(rules)
+
+    def decode_ids(self, model_input: np.ndarray) -> np.ndarray:
+        """Greedy token ids for one model input; ends with <end> unless cut off."""
+        raise NotImplementedError
+
+    def text(self, ids: Sequence[int]) -> str:
+        """The record text, as evaluate.py writes "pred"."""
+        out = []
+        for i in ids:
+            i = int(i)
+            if i == self.pad_id or i >= self.block_first_id:
+                continue
+            token = self.tokens[i] if i < self.vocab_size else "<unk>"
+            if token == "<end>":
+                break
+            if token != "<start>":
+                out.append(token)
+        return "".join(out)
+
+    def predict_text(self, model_input: np.ndarray) -> Tuple[str, bool]:
+        """(record text, cut_off). cut_off: the decode stopped at max_steps without <end>."""
+        ids = self.decode_ids(model_input)
+        cut_off = len(ids) == 0 or int(ids[-1]) != self.end_id
+        return self.text(ids), cut_off
+
+
+class V3OnnxModel(V3ModelBase):
+    """DECIMER 3: model input (512, 512, 3) float32 in [-1, 1] -> record text."""
+
+    def __init__(self, folder, threads: Optional[int] = None):
+        super().__init__(folder)
+        folder = self.folder
+        self._encoder = runtime.create_session(folder / "encoder.onnx", threads)
+        self._step = runtime.create_session(folder / "step.onnx", threads)
+        inputs = {i.name: i for i in self._step.get_inputs()}
+        self.layers = sum(1 for name in inputs if name.startswith("ck"))
+        self._k_shape = tuple(inputs["k0"].shape)
+        self._v_shape = tuple(inputs["v0"].shape)
+        self._dtype = np.float16 if "float16" in inputs["k0"].type else np.float32
 
     def decode_ids(self, model_input: np.ndarray) -> np.ndarray:
         """Greedy token ids for one model input; ends with <end> unless cut off."""
@@ -85,23 +118,3 @@ class V3OnnxModel:
             if token == self.end_id:
                 break
         return np.array(ids, np.int32)
-
-    def text(self, ids: Sequence[int]) -> str:
-        """The record text, as evaluate.py writes "pred"."""
-        out = []
-        for i in ids:
-            i = int(i)
-            if i == self.pad_id or i >= self.block_first_id:
-                continue
-            token = self.tokens[i] if i < self.vocab_size else "<unk>"
-            if token == "<end>":
-                break
-            if token != "<start>":
-                out.append(token)
-        return "".join(out)
-
-    def predict_text(self, model_input: np.ndarray) -> Tuple[str, bool]:
-        """(record text, cut_off). cut_off: the decode stopped at max_steps without <end>."""
-        ids = self.decode_ids(model_input)
-        cut_off = len(ids) == 0 or int(ids[-1]) != self.end_id
-        return self.text(ids), cut_off
