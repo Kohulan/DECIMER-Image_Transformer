@@ -88,9 +88,11 @@ V3_NC_TORCH_MODEL_SPEC = runtime.ModelSpec(
 V3_FOR_HAND_DRAWN = True
 MODEL_CHOICES = ("auto", "v3", "v3-nc", "v2")
 OUTPUT_CHOICES = ("smiles", "cxsmiles")
-# How DECIMER 3 runs: "onnx" (ONNX Runtime, default) or "torch" (PyTorch, optional).
-# Both give the same predictions; the DECIMER 2 models are ONNX only.
-BACKEND_CHOICES = ("onnx", "torch")
+# How the models run: "onnx" (ONNX Runtime, default; DECIMER 3 and DECIMER 2),
+# "torch" (PyTorch, optional; DECIMER 3 only, same predictions as ONNX) or "tf"
+# (TensorFlow, optional; DECIMER 2 only: the original SavedModels of decimer 2.x,
+# for backwards compatibility).
+BACKEND_CHOICES = ("onnx", "torch", "tf")
 
 # The TensorFlow SavedModels of decimer 2.x. decimer 3 does not use them; the names
 # are kept for code that reads them.
@@ -209,12 +211,44 @@ def _check_backend(backend: str) -> None:
         raise ValueError(f"backend must be one of {BACKEND_CHOICES}, not {backend!r}")
 
 
-def _v2_only_onnx(backend: str) -> None:
-    if backend != "onnx":
+def _check_route(backend: str, v2: bool) -> None:
+    """The backend must run the model that the call resolved to (v2: DECIMER 2)."""
+    if v2 and backend == "torch":
         raise ValueError(
-            "the DECIMER 2 models (model='v2', confidence=True) run on ONNX Runtime only; "
-            "use backend='onnx' for them"
+            "the DECIMER 2 models (model='v2', confidence=True) run on ONNX Runtime or "
+            "TensorFlow only; use backend='onnx' or backend='tf' for them"
         )
+    if not v2 and backend == "tf":
+        raise ValueError(
+            "backend='tf' runs only the DECIMER 2 models of decimer 2.x: use model='v2' "
+            "(or confidence=True); DECIMER 3 runs with backend='onnx' or 'torch'"
+        )
+
+
+# The DECIMER 2 models on TensorFlow (backend="tf"): the SavedModels of decimer 2.x
+# from model_urls, stored where decimer 2.8.1 stored them ($PYSTOW_HOME/DECIMER-V2/).
+def _load_tf_model(model_name: str):
+    from DECIMER import v2_tf
+
+    v2_tf.import_tf()  # without TensorFlow: fail before anything is downloaded
+    return v2_tf.V2TFModel(v2_tf.model_folder(model_name, model_urls[model_name]))
+
+
+def _load_tf_tokenizer():
+    """The tokenizer of the printed-structure SavedModel (assets/tokenizer_SMILES.pkl),
+    which decodes the output of both models, as in decimer 2.8.1."""
+    from DECIMER import v2_tf
+
+    v2_tf.import_tf()
+    folder = v2_tf.model_folder("DECIMER", model_urls["DECIMER"])
+    return load_tokenizer(folder / "assets" / "tokenizer_SMILES.pkl")
+
+
+# Lazy-loader names of the DECIMER 2 tokenizer and models per backend.
+_V2_NAMES = {
+    "onnx": ("tokenizer", "DECIMER_V2", "DECIMER_Hand_drawn"),
+    "tf": ("tokenizer_tf", "DECIMER_V2_TF", "DECIMER_Hand_drawn_TF"),
+}
 
 
 def _load_tokenizer():
@@ -241,6 +275,9 @@ _lazy_loaders = {
     "DECIMER_3_NC": lambda: _load_v3_model("DECIMER_3_NC"),
     "DECIMER_3_TORCH": lambda: _load_v3_model("DECIMER_3_TORCH"),
     "DECIMER_3_NC_TORCH": lambda: _load_v3_model("DECIMER_3_NC_TORCH"),
+    "tokenizer_tf": _load_tf_tokenizer,
+    "DECIMER_V2_TF": lambda: _load_tf_model("DECIMER"),
+    "DECIMER_Hand_drawn_TF": lambda: _load_tf_model("DECIMER_HandDrawn"),
 }
 _load_lock = threading.RLock()
 
@@ -263,7 +300,8 @@ def _lazy(name: str):
 
 
 def __getattr__(name: str):
-    """Load tokenizer, DECIMER_V2, DECIMER_Hand_drawn and the DECIMER_3* models on first access."""
+    """Load tokenizer, DECIMER_V2, DECIMER_Hand_drawn, the DECIMER_3* models and the
+    TensorFlow models (*_TF, tokenizer_tf) on first access."""
     if name == "default_path":
         return _get_default_path()
     if name in _lazy_loaders:
@@ -292,9 +330,20 @@ def load_models(
         v2 (bool): Also load the DECIMER 2 printed-structure model (model="v2" or
             confidence=True).
         backend (str): "onnx" (default) or "torch": load the DECIMER 3 model for
-            predict_SMILES(backend=...). The DECIMER 2 models are always ONNX.
+            predict_SMILES(backend=...); the DECIMER 2 models (v2=True) are ONNX.
+            "tf": the DECIMER 2 TensorFlow SavedModels of decimer 2.x (there is no
+            DECIMER 3 on TensorFlow): printed and/or hand_drawn, v2 is ignored.
     """
     _check_backend(backend)
+    if backend == "tf":
+        with _load_lock:
+            tokenizer_name, printed_name, hand_drawn_name = _V2_NAMES["tf"]
+            _lazy(tokenizer_name)
+            if printed:
+                _lazy(printed_name)
+            if hand_drawn:
+                _lazy(hand_drawn_name)
+        return
     with _load_lock:
         if printed:
             _lazy(_v3_name("v3", backend))
@@ -309,17 +358,18 @@ def load_models(
             _lazy("DECIMER_V2")
 
 
-def detokenize_output(predicted_array) -> str:
+def detokenize_output(predicted_array, tokenizer=None) -> str:
     """This function takes the predicted tokens from the DECIMER model and
     returns the decoded SMILES string.
 
     Args:
         predicted_array: Predicted tokens from DECIMER, shape (1, n)
+        tokenizer: the DECIMER 2 tokenizer (default: the one of the ONNX models)
 
     Returns:
         (str): SMILES representation of the molecule
     """
-    index_word = _lazy("tokenizer").index_word
+    index_word = (tokenizer or _lazy("tokenizer")).index_word
     outputs = [index_word[int(i)] for i in np.asarray(predicted_array)[0]]
     prediction = (
         "".join([str(elem) for elem in outputs])
@@ -332,6 +382,7 @@ def detokenize_output(predicted_array) -> str:
 def detokenize_output_add_confidence(
     predicted_array,
     confidence_array,
+    tokenizer=None,
 ) -> List[Tuple[str, float]]:
     """This function takes the predicted array of tokens as well as the
     confidence values returned by the Transformer Decoder and returns a list of
@@ -341,11 +392,12 @@ def detokenize_output_add_confidence(
     Args:
         predicted_array: Transformer Decoder output array (predicted tokens), shape (1, n)
         confidence_array: confidence value of each token, shape (n,)
+        tokenizer: the DECIMER 2 tokenizer (default: the one of the ONNX models)
 
     Returns:
         list: (token, confidence value) for each token
     """
-    index_word = _lazy("tokenizer").index_word
+    index_word = (tokenizer or _lazy("tokenizer")).index_word
     predicted_tokens = np.asarray(predicted_array)[0]
     confidence_values = np.asarray(confidence_array)
     prediction_with_confidence = [
@@ -369,9 +421,9 @@ def detokenize_output_add_confidence(
     return decoded_prediction_with_confidence
 
 
-def _warn_if_cut_off(predicted_array) -> None:
+def _warn_if_cut_off(predicted_array, tokenizer=None) -> None:
     """Warn if the model stopped at its maximum output length (no end token)."""
-    index_word = _lazy("tokenizer").index_word
+    index_word = (tokenizer or _lazy("tokenizer")).index_word
     predicted = np.asarray(predicted_array)
     if index_word.get(int(predicted[0, -1])) != "<end>":
         warnings.warn(
@@ -384,26 +436,28 @@ def _warn_if_cut_off(predicted_array) -> None:
         )
 
 
-def _predict_v2(image_input, confidence: bool, hand_drawn: bool):
-    """The DECIMER 2 path, unchanged from decimer 2.8.1."""
+def _predict_v2(image_input, confidence: bool, hand_drawn: bool, backend: str = "onnx"):
+    """The DECIMER 2 path, unchanged from decimer 2.8.1. backend: "onnx" (the ONNX
+    export of the models) or "tf" (the original TensorFlow SavedModels)."""
     chemical_structure = pre_process.decode_image(image_input)
 
     # The first call downloads the models that are missing and loads the ones it needs
     # (the tokenizer, and the printed or the hand-drawn model); later calls reuse them.
-    _lazy("tokenizer")
-    model = _lazy("DECIMER_Hand_drawn" if hand_drawn else "DECIMER_V2")
+    tokenizer_name, printed_name, hand_drawn_name = _V2_NAMES[backend]
+    tokenizer = _lazy(tokenizer_name)
+    model = _lazy(hand_drawn_name if hand_drawn else printed_name)
     # A model that a user assigned to this module (for example a TensorFlow
     # SavedModel) works too: its outputs are read as numpy arrays.
     predicted_tokens, confidence_values = model(chemical_structure)
     predicted_tokens = np.asarray(predicted_tokens)
     confidence_values = np.asarray(confidence_values)
-    _warn_if_cut_off(predicted_tokens)
+    _warn_if_cut_off(predicted_tokens, tokenizer)
 
-    predicted_SMILES = utils.decoder(detokenize_output(predicted_tokens))
+    predicted_SMILES = utils.decoder(detokenize_output(predicted_tokens, tokenizer))
 
     if confidence:
         predicted_SMILES_with_confidence = detokenize_output_add_confidence(
-            predicted_tokens, confidence_values
+            predicted_tokens, confidence_values, tokenizer
         )
         return predicted_SMILES, predicted_SMILES_with_confidence
 
@@ -440,10 +494,12 @@ def predict_SMILES(
         postprocess (bool): DECIMER 3 only: apply the post-processing rules of the
             model (hybrid preprocessing rule C, abbreviation expansion, ...). Needs
             RDKit. Default True.
-        backend (str): How DECIMER 3 runs: "onnx" (default, ONNX Runtime) or
-            "torch" (PyTorch; needs pip install decimer[torch] and its own model
-            download). Both give the same predictions. The DECIMER 2 models
-            (model="v2", confidence=True) are ONNX only.
+        backend (str): How the model runs. "onnx" (default): ONNX Runtime, all
+            models. "torch": PyTorch, DECIMER 3 only (pip install decimer[torch]
+            and its own model download); same predictions as "onnx". "tf":
+            TensorFlow, DECIMER 2 only (model="v2" or confidence=True; pip install
+            decimer[tf]): the original SavedModels of decimer 2.x, run as decimer
+            2.8.1 ran them, for backwards compatibility.
 
     Returns:
         str: SMILES representation of the molecule in the input image. With
@@ -464,17 +520,20 @@ def predict_SMILES(
             raise ValueError(
                 "DECIMER 3 gives no confidence values; use model='v2' for them"
             )
-        _v2_only_onnx(backend)
+        _check_route(backend, v2=True)
         warnings.warn(
             "confidence=True uses the DECIMER 2 model and will be removed in a "
             "future release; DECIMER 3 gives no confidence values",
             DeprecationWarning,
             stacklevel=2,
         )
-        return _predict_v2(image_input, confidence=True, hand_drawn=hand_drawn)
-    if model == "v2" or (model == "auto" and hand_drawn and not V3_FOR_HAND_DRAWN):
-        _v2_only_onnx(backend)
-        return _predict_v2(image_input, confidence=False, hand_drawn=hand_drawn)
+        return _predict_v2(image_input, confidence=True, hand_drawn=hand_drawn,
+                           backend=backend)
+    use_v2 = model == "v2" or (model == "auto" and hand_drawn and not V3_FOR_HAND_DRAWN)
+    _check_route(backend, v2=use_v2)
+    if use_v2:
+        return _predict_v2(image_input, confidence=False, hand_drawn=hand_drawn,
+                           backend=backend)
 
     from DECIMER.v3 import pipeline as v3_pipeline
     from DECIMER.v3 import prep as v3_prep
@@ -499,7 +558,7 @@ def main():
     """Command line: print the SMILES of one image.
 
     decimer IMAGE [--hand-drawn] [--model auto|v3|v3-nc|v2] [--output smiles|cxsmiles]
-                  [--no-postprocess] [--backend onnx|torch]
+                  [--no-postprocess] [--backend onnx|torch|tf]
 
     The options are those of predict_SMILES. Without an image, print the usage.
     """
@@ -519,8 +578,9 @@ def main():
     parser.add_argument("--no-postprocess", action="store_true",
                         help="DECIMER 3 only: skip the post-processing rules")
     parser.add_argument("--backend", choices=BACKEND_CHOICES, default="onnx",
-                        help="DECIMER 3 on ONNX Runtime (default) or PyTorch "
-                             "(pip install decimer[torch])")
+                        help="onnx (default), torch (DECIMER 3 on PyTorch, pip install "
+                             "decimer[torch]) or tf (DECIMER 2 on TensorFlow, pip install "
+                             "decimer[tf])")
     args = parser.parse_args()
     print(predict_SMILES(args.image, hand_drawn=args.hand_drawn, model=args.model,
                          output=args.output, postprocess=not args.no_postprocess,

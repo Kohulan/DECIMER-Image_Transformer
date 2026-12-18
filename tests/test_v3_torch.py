@@ -76,12 +76,12 @@ def test_load_models_with_the_torch_backend(fakes):
 def test_bad_backend_and_v2_with_torch_fail_before_anything_loads(fakes, monkeypatch):
     with pytest.raises(ValueError, match="backend"):
         predict_SMILES(IMAGE, backend="tensorflow")
-    with pytest.raises(ValueError, match="ONNX Runtime only"):
+    with pytest.raises(ValueError, match="TensorFlow only"):
         predict_SMILES(IMAGE, model="v2", backend="torch")
-    with pytest.raises(ValueError, match="ONNX Runtime only"):
+    with pytest.raises(ValueError, match="TensorFlow only"):
         predict_SMILES(IMAGE, confidence=True, backend="torch")
     monkeypatch.setattr(decimer_module, "V3_FOR_HAND_DRAWN", False)
-    with pytest.raises(ValueError, match="ONNX Runtime only"):
+    with pytest.raises(ValueError, match="TensorFlow only"):
         predict_SMILES(IMAGE, hand_drawn=True, backend="torch")
     assert fakes.loads == []
 

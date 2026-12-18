@@ -31,6 +31,12 @@ setuptools.setup(
     extras_require={
         # the optional PyTorch backend: predict_SMILES(..., backend="torch")
         "torch": ["torch>=2.1", "safetensors>=0.4"],
+        # the optional TensorFlow backend for the DECIMER 2 models: backend="tf",
+        # with the TensorFlow versions that decimer 2.8.1 required
+        "tf": [
+            "tensorflow>=2.12.0,<=2.20.0; sys_platform != 'darwin' or platform_machine != 'arm64'",
+            "tensorflow-macos>=2.10.0,<=2.20.0; sys_platform == 'darwin' and platform_machine == 'arm64'",
+        ],
     },
     classifiers=[
         "Programming Language :: Python :: 3.11",

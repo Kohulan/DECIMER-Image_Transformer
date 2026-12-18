@@ -16,9 +16,13 @@ With --tolerance, SMILES and confidence tokens must still be identical, but each
 confidence value may differ by up to the given amount, and a different preprocess
 SHA-256 is only a warning. Use it for a different runtime (ONNX Runtime) or machine.
 
+--backend tf runs the DECIMER 2 models on TensorFlow (the original SavedModels,
+pip install decimer[tf]), which is the environment of golden_2.8.1.json: there the
+default bit-for-bit check applies. --backend onnx (default) needs --tolerance.
+
 Usage (from the repository root):
-    python tests/parity/parity.py                    # bit-for-bit, golden_2.8.1.json
-    python tests/parity/parity.py --tolerance 1e-4   # tolerance mode
+    python tests/parity/parity.py --tolerance 1e-4   # ONNX Runtime, tolerance mode
+    python tests/parity/parity.py --backend tf       # TensorFlow, bit-for-bit
     python tests/parity/parity.py --write FILE       # write a new reference file
 """
 import argparse
@@ -83,7 +87,7 @@ def exact(values):
     return [[token, float(np.float32(value)).hex()] for token, value in values]
 
 
-def run():
+def run(backend="onnx"):
     results = {}
     for name, image in inputs():
         start = time.time()
@@ -96,12 +100,12 @@ def run():
         }
         for model, hand_drawn in (("printed", False), ("hand_drawn", True)):
             smiles, confidence = predict_SMILES(
-                image, confidence=True, hand_drawn=hand_drawn
+                image, confidence=True, hand_drawn=hand_drawn, backend=backend
             )
             record[f"{model}_smiles"] = smiles
             record[f"{model}_confidence"] = exact(confidence)
         record["printed_plain_smiles_equal"] = (
-            predict_SMILES(image, model="v2") == record["printed_smiles"]
+            predict_SMILES(image, model="v2", backend=backend) == record["printed_smiles"]
         )
         results[name] = record
         print(
@@ -170,9 +174,11 @@ def main():
     parser.add_argument("--golden", default=str(GOLDEN), help="reference file")
     parser.add_argument("--tolerance", type=float, default=None,
                         help="allowed confidence difference (default: bit-for-bit)")
+    parser.add_argument("--backend", choices=("onnx", "tf"), default="onnx",
+                        help="runtime of the DECIMER 2 models (default onnx)")
     args = parser.parse_args()
 
-    results = run()
+    results = run(args.backend)
     if args.write:
         data = {"environment": environment(), "cases": results}
         Path(args.write).write_text(json.dumps(data, indent=1, sort_keys=True) + "\n")
