@@ -9,9 +9,9 @@ setuptools.setup(
     version="3.0.0",
     author="Kohulan Rajan",
     author_email="kohulan.rajan@uni-jena.de",
-    maintainer="Kohulan Rajan, Otto Brinkhaus ",
-    maintainer_email="kohulan.rajan@uni-jena.de, otto.brinkhaus@uni-jena.de",
-    description="DECIMER: Deep Learning for Chemical Image Recognition using Efficient-Net V2 + Transformer",
+    maintainer="Kohulan Rajan",
+    maintainer_email="kohulan.rajan@uni-jena.de",
+    description="DECIMER: deep learning for chemical image recognition, images of chemical structures to SMILES and CXSMILES",
     long_description=long_description,
     long_description_content_type="text/markdown",
     entry_points={
