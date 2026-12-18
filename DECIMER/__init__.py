@@ -27,6 +27,8 @@ TensorFlow), stored in ``$PYSTOW_HOME/DECIMER-V3/`` (``~/.data/DECIMER-V3/`` by
 default); a directory that already holds them is used without any network access.
 With ``predict_SMILES(..., backend="torch")`` (``pip install decimer[torch]``) DECIMER 3
 runs on PyTorch instead, from its own model download; the predictions are the same.
+``backend="tf"`` (``pip install decimer[tf]``) runs the DECIMER 2 models (``model="v2"``)
+on TensorFlow from the original SavedModels of decimer 2.x, for backwards compatibility.
 
 For comments, bug reports, or feature ideas,
 please raise an issue on the GitHub repository.
