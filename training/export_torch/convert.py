@@ -155,7 +155,8 @@ def check(args, cfg, model, params, folder: Path, config: dict) -> dict:
         raise ValueError(f"only {len(inputs)} check images found, --check-n is {args.check_n}")
     ref = vx.jax_greedy(model, params, config["max_decode_steps"], config["start_id"], config["end_id"],
                         len(config["tokens"]))
-    torch_model = tm.V3TorchModel(folder, threads=args.threads)
+    # the check against JAX runs on the CPU, also on a machine with a GPU
+    torch_model = tm.V3TorchModel(folder, threads=args.threads, device="cpu")
     onnx_model = None
     if args.compare_onnx:
         from DECIMER.v3.model import V3OnnxModel

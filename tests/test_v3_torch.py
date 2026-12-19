@@ -205,7 +205,7 @@ def test_the_cached_step_equals_a_full_causal_forward(tmp_path):
 
     from DECIMER.v3._torch_net import rope
 
-    model = tm.V3TorchModel(tiny_folder(tmp_path / "m"), threads=1)
+    model = tm.V3TorchModel(tiny_folder(tmp_path / "m"), threads=1, device="cpu")
     net, dec = model.net, model.net.dec
     x = torch.from_numpy(np.random.default_rng(2).uniform(-1, 1, (1, 3, 64, 64)).astype(np.float32))
     tokens = [1, 5, 7, 5, 6, 9, 10, 5]
@@ -298,3 +298,29 @@ def test_torch_and_onnx_give_the_same_token_ids(name):
     for path in images:
         x = prep.to_model_input(prep.trim_image(str(path)))
         assert np.array_equal(onnx_model.decode_ids(x), torch_model.decode_ids(x)), path.name
+
+
+@needs_torch
+def test_device_choice(monkeypatch):
+    import torch
+
+    monkeypatch.delenv(tm.DEVICE_ENV, raising=False)
+    auto = "cuda" if torch.cuda.is_available() else "cpu"
+    assert tm.resolve_device().type == auto
+    assert tm.resolve_device("cpu") == torch.device("cpu")
+    monkeypatch.setenv(tm.DEVICE_ENV, " CPU ")
+    assert tm.resolve_device() == torch.device("cpu")
+    assert tm.resolve_device("auto").type == auto  # the argument wins over the variable
+    with pytest.raises(ValueError, match="unknown torch device"):
+        tm.resolve_device("gpu0")
+    if not torch.cuda.is_available():
+        with pytest.raises(RuntimeError, match="no CUDA GPU"):
+            tm.resolve_device("cuda")
+
+
+@needs_torch
+def test_tiny_model_on_the_cpu_device(tmp_path, monkeypatch):
+    monkeypatch.setenv(tm.DEVICE_ENV, "cpu")
+    model = tm.V3TorchModel(tiny_folder(tmp_path / "m"), threads=1)
+    assert model.device.type == "cpu"
+    assert all(p.device.type == "cpu" for p in model.net.parameters())

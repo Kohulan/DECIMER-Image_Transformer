@@ -53,7 +53,7 @@ pip install decimer
 This installs the default backend, ONNX Runtime, which runs every model on the CPU. Two backends are optional:
 
 ```bash
-pip install "decimer[torch]"   # PyTorch, for DECIMER 3
+pip install "decimer[torch]"   # PyTorch, for DECIMER 3, on the CPU or an NVIDIA GPU
 pip install "decimer[tf]"      # TensorFlow, for the DECIMER 2 models as in decimer 2.x
 ```
 
@@ -88,7 +88,7 @@ All options are keywords with defaults, so code written for decimer 2.x keeps wo
 | `output` | `"smiles"` (default), `"cxsmiles"` | CXSMILES keeps R-group labels and other extensions in the `\|...\|` field. Plain SMILES writes R-group atoms as `*`. |
 | `postprocess` | `True` (default), `False` | DECIMER 3 only. Runs the model's RDKit rules: a second preprocessing pass when the first prediction needs it, and abbreviations written out as atoms. |
 | `hand_drawn` | `False` (default), `True` | Kept for decimer 2.x code. DECIMER 3 reads hand-drawn structures too; with `model="v2"` it selects the DECIMER 2 hand-drawn model. |
-| `backend` | `"onnx"` (default), `"torch"`, `"tf"` | How the model runs. `"torch"` runs DECIMER 3 on PyTorch and gives the same predictions as ONNX Runtime. `"tf"` runs the DECIMER 2 models on TensorFlow, as decimer 2.8.1 did. Other combinations raise a `ValueError`. |
+| `backend` | `"onnx"` (default), `"torch"`, `"tf"` | How the model runs. `"torch"` runs DECIMER 3 on PyTorch and gives the same predictions as ONNX Runtime. It uses an NVIDIA GPU if PyTorch finds one (see `DECIMER_DEVICE`). `"tf"` runs the DECIMER 2 models on TensorFlow, as decimer 2.8.1 did. Other combinations raise a `ValueError`. |
 | `confidence` | `False` (default), `True` | Deprecated. Returns per-token confidence values from the DECIMER 2 model, with a `DeprecationWarning`. DECIMER 3 gives no confidence values. |
 
 ```python
@@ -120,7 +120,7 @@ width then writes the structure as CXSMILES, one token at a time. The model was 
 trained from random initialisation on Google Cloud TPUs; no pretrained image encoder was used.
 
 By default the package runs the exported model with ONNX Runtime on the CPU. The optional PyTorch backend
-runs the same model, converted from the same checkpoint. Before the model, the image is trimmed,
+runs the same model, converted from the same checkpoint, on the CPU or on an NVIDIA GPU. Before the model, the image is trimmed,
 turned to greyscale and scaled to 512 × 512 pixels. After it, RDKit-based rules check the result
 (`postprocess=True`), and the package returns SMILES or CXSMILES, as you asked.
 
@@ -157,6 +157,7 @@ models works offline.
 | `PYSTOW_HOME` | Root folder for the model files (`$PYSTOW_HOME/DECIMER-V3/`). |
 | `DECIMER_MODEL_DIR` | A directory with the model folders. It is used as it is and never downloaded into. |
 | `DECIMER_NUM_THREADS` | CPU threads for each model. Default: the number of CPUs, at most 4. |
+| `DECIMER_DEVICE` | Device of the PyTorch backend: `cpu`, `cuda` or `cuda:1`. Default: the first NVIDIA GPU that PyTorch finds (with a CUDA build of PyTorch), else the CPU. It is read when the model is first loaded. |
 
 With `backend="tf"`, the DECIMER 2 SavedModels are stored where decimer 2.x stored them
 (`$PYSTOW_HOME/DECIMER-V2/`), so models that decimer 2.x already downloaded are used again.

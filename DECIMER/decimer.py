@@ -496,7 +496,10 @@ def predict_SMILES(
             RDKit. Default True.
         backend (str): How the model runs. "onnx" (default): ONNX Runtime, all
             models. "torch": PyTorch, DECIMER 3 only (pip install decimer[torch]
-            and its own model download); same predictions as "onnx". "tf":
+            and its own model download); same predictions as "onnx". It runs
+            on a CUDA GPU if torch sees one, else on the CPU; DECIMER_DEVICE
+            ("cpu", "cuda", "cuda:1", ...) sets the device, read when the
+            model is first loaded. "tf":
             TensorFlow, DECIMER 2 only (model="v2" or confidence=True; pip install
             decimer[tf]): the original SavedModels of decimer 2.x, run as decimer
             2.8.1 ran them, for backwards compatibility.

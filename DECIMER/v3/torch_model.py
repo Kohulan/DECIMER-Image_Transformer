@@ -13,8 +13,13 @@ A model folder holds:
 V3TorchModel has the interface of V3OnnxModel, so DECIMER.v3.pipeline uses either.
 The greedy loop is the same: start with <start>, argmax over the real vocabulary,
 stop after <end> or after max_steps tokens; float32 throughout, batch 1.
+
+Device: the device argument, else DECIMER_DEVICE ("cpu", "cuda", "cuda:1", ...),
+else "auto": the first CUDA GPU if torch sees one, else the CPU.
 """
+import contextlib
 import json
+import os
 from pathlib import Path
 from typing import Dict, Mapping, Optional
 
@@ -33,6 +38,7 @@ ARCH_KEYS = (
     "rope2d_base", "dec_width", "dec_depth", "dec_heads", "dec_mlp_dim", "dec_qk_norm",
     "rope_base", "vocab_padded", "max_len",
 )
+DEVICE_ENV = "DECIMER_DEVICE"
 INSTALL_HINT = "The PyTorch backend of DECIMER needs torch and safetensors: pip install decimer[torch]"
 
 
@@ -44,6 +50,22 @@ def import_torch():
     except ImportError as error:
         raise ImportError(INSTALL_HINT) from error
     return torch
+
+
+def resolve_device(device: Optional[str] = None):
+    """The torch.device to run on: the argument, else DECIMER_DEVICE, else "auto"
+    (CUDA if available, else CPU). A CUDA device that torch cannot use is an error."""
+    torch = import_torch()
+    name = (device or os.environ.get(DEVICE_ENV) or "auto").strip().lower()
+    if name == "auto":
+        return torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    try:
+        chosen = torch.device(name)
+    except RuntimeError as error:
+        raise ValueError(f"{DEVICE_ENV}: unknown torch device {name!r}") from error
+    if chosen.type == "cuda" and not torch.cuda.is_available():
+        raise RuntimeError(f"device {name!r} was asked for, but this torch build sees no CUDA GPU")
+    return chosen
 
 
 def flax_to_torch(flat: Mapping[str, np.ndarray]) -> Dict[str, np.ndarray]:
@@ -116,9 +138,10 @@ class V3TorchModel(V3ModelBase):
 
     threads: torch.set_num_threads (default: DECIMER_NUM_THREADS, else at most 4). This
     is a setting of the whole process, so it also applies to other torch code in it.
+    device: see resolve_device (default: DECIMER_DEVICE, else CUDA if available).
     """
 
-    def __init__(self, folder, threads: Optional[int] = None):
+    def __init__(self, folder, threads: Optional[int] = None, device: Optional[str] = None):
         torch = import_torch()
         from safetensors.torch import load_file
 
@@ -134,24 +157,42 @@ class V3TorchModel(V3ModelBase):
                              f"decodes {self.max_steps}")
         net = build_network(self.arch)
         net.load_state_dict(load_file(str(path)), strict=True)
-        self.net = net.eval()
+        self.device = resolve_device(device)
+        self.net = net.to(self.device).eval()
         self._torch = torch
+
+    def _encode(self, model_input: np.ndarray):
+        """KV caches of the decoder for one model input, on self.device."""
+        image = np.asarray(model_input, dtype=np.float32)
+        if image.ndim == 3:
+            image = image[None]
+        x = self._torch.from_numpy(np.ascontiguousarray(image)).permute(0, 3, 1, 2)
+        with self._no_tf32_convolutions():
+            return self.net.dec.init_cache(self.net.img(x.to(self.device)), self.max_steps)
+
+    def _no_tf32_convolutions(self):
+        """On CUDA, run the convolutions in full float32. cuDNN uses TF32 for them on
+        A100 and newer GPUs by default, and on the 5,088 hand-drawn images that
+        changed 5 predictions. Only the cuDNN switches of this call change; the
+        caller's settings come back afterwards."""
+        if self.device.type != "cuda":
+            return contextlib.nullcontext()
+        cudnn = self._torch.backends.cudnn
+        return cudnn.flags(enabled=cudnn.enabled, benchmark=cudnn.benchmark,
+                           deterministic=cudnn.deterministic, allow_tf32=False)
 
     def decode_ids(self, model_input: np.ndarray) -> np.ndarray:
         """Greedy token ids for one model input; ends with <end> unless cut off."""
         torch = self._torch
-        image = np.asarray(model_input, dtype=np.float32)
-        if image.ndim == 3:
-            image = image[None]
         ids = []
         with torch.inference_mode():
-            x = torch.from_numpy(np.ascontiguousarray(image)).permute(0, 3, 1, 2)
+            caches = self._encode(model_input)
             dec = self.net.dec
-            caches = dec.init_cache(self.net.img(x), self.max_steps)
-            token = torch.tensor([self.start_id], dtype=torch.long)
+            token = torch.tensor([self.start_id], dtype=torch.long, device=self.device)
             for pos in range(self.max_steps):
                 logits = dec.step(token, pos, caches)
-                nxt = int(np.argmax(logits[0, :self.vocab_size].numpy()))
+                # torch.argmax, like np.argmax, returns the first id of a tie
+                nxt = int(torch.argmax(logits[0, :self.vocab_size]))
                 ids.append(nxt)
                 if nxt == self.end_id:
                     break
@@ -161,11 +202,7 @@ class V3TorchModel(V3ModelBase):
     def step0_logits(self, model_input: np.ndarray) -> np.ndarray:
         """The logits of the first decode step (after <start>), all padded ids; for checks."""
         torch = self._torch
-        image = np.asarray(model_input, dtype=np.float32)
-        if image.ndim == 3:
-            image = image[None]
         with torch.inference_mode():
-            x = torch.from_numpy(np.ascontiguousarray(image)).permute(0, 3, 1, 2)
-            caches = self.net.dec.init_cache(self.net.img(x), self.max_steps)
-            token = torch.tensor([self.start_id], dtype=torch.long)
-            return self.net.dec.step(token, 0, caches)[0].numpy().copy()
+            caches = self._encode(model_input)
+            token = torch.tensor([self.start_id], dtype=torch.long, device=self.device)
+            return self.net.dec.step(token, 0, caches)[0].cpu().numpy().copy()
