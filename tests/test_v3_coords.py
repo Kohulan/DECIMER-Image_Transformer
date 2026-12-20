@@ -445,3 +445,23 @@ def test_command_line_without_a_molblock_exits_with_status_1(fake, monkeypatch, 
     assert stop.value.code == 1
     out = capsys.readouterr()
     assert out.out == "" and "C1CC" in out.err
+
+
+def test_a_generated_atom_on_top_of_an_image_atom_is_laid_out_again():
+    # a real model output (dev row of the coordinate study): with the image atoms that pass
+    # the checks fixed, RDKit puts generated atom 28 exactly on image atom 29; the image
+    # atoms there and their ring system are then laid out by RDKit as well
+    text = ("<cxsmi>CN1CCC2=C([C@@H]1CC3=CC(=C(C=C3)OC)C4=CC(=CC=C4O)C=O)C(=C(C(=C2)OC)O)"
+            "OC5=CC6=C(CCN(C)C6=O)C=C5OC</cxsmi>")
+    block = ("«ϙбиζηηηηζηζηηη"
+             "ηζηζηζζζζηηζζζζ"
+             "ηζηηζζηηζζζηζηη"
+             "ζζηη»")
+    r = coords.build_result("x", text, block, text)
+    assert r.coordinate_source == "image + generated"
+    mol, xy = _xy(r.molblock)
+    gen = [i for i, s in enumerate(r.atom_sources) if s == "generated"]
+    d = np.hypot(*(xy[:, None, :] - xy[None, :, :]).transpose(2, 0, 1))
+    np.fill_diagonal(d, np.inf)
+    assert d[gen].min() > 0.3 * 1.5 * 0.9
+    assert 3 <= r.atom_sources.count("image") < mol.GetNumAtoms()

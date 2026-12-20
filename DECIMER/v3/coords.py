@@ -23,9 +23,12 @@ turns that block into the atom coordinates of the final prediction:
    in text order) and scaled so that the median bond between image atoms is 1.5 (the
    RDKit bond length). All atoms from the image: "image". At least 3: the others are
    placed by RDKit (Compute2DCoords with the image atoms fixed): "image + generated".
-   Fewer than 3: all placed by RDKit: "generated". If the MOL block of an image layout
-   does not read back as the same molecule (for example a cis/trans double bond drawn
-   the other way round), the generated layout is used instead.
+   Fewer than 3: all placed by RDKit: "generated". If RDKit puts a generated atom on top
+   of another atom (closer than 0.3 bond lengths), the image atoms involved and the rest
+   of their ring systems are left to RDKit as well and the layout is redone (at most 3
+   times; chosen on the dev rows of the coordinate study, not on the test images). If
+   the MOL block of an image layout does not read back as the same molecule (for example
+   a cis/trans double bond drawn the other way round), the generated layout is used.
 """
 from __future__ import annotations
 
@@ -44,6 +47,7 @@ CLASH = 0.3                    # two atoms that are not bonded: at least CLASH L
 MIN_IMAGE_ATOMS = 3            # fewer image atoms: generate all
 RDKIT_BOND = 1.5               # the bond length of RDKit depictions
 _MOVED = 1e-3                  # a fixed atom that RDKit moved further than this is "generated"
+_RETRIES = 3                   # layouts redone after generated atoms landed on other atoms
 _BRACKET = re.compile(r"\[\d*([A-Z][a-z]?|[a-z][a-z]?|\*)")
 
 
@@ -224,6 +228,34 @@ def _generated(mol) -> Tuple[str, str, Tuple[str, ...]]:
     return _molblock(mol), "generated", ("generated",) * mol.GetNumAtoms()
 
 
+def _ring_systems(mol) -> List[set]:
+    """The atoms of each ring system (rings that share atoms merged)."""
+    systems: List[set] = []
+    for ring in mol.GetRingInfo().AtomRings():
+        ring = set(ring)
+        for other in [s for s in systems if s & ring]:
+            systems.remove(other)
+            ring |= other
+        systems.append(ring)
+    return systems
+
+
+def _clashes(mol, pos: np.ndarray, generated: set) -> set:
+    """Atoms of the pairs closer than CLASH x the median bond length in which at least
+    one atom is generated."""
+    lengths = [float(np.hypot(*(pos[b.GetBeginAtomIdx()] - pos[b.GetEndAtomIdx()]))) for b in mol.GetBonds()]
+    if not lengths or not generated:
+        return set()
+    limit = CLASH * float(np.median(lengths))
+    out = set()
+    for i in generated:
+        d = np.hypot(*(pos - pos[i]).T)
+        d[i] = np.inf
+        for j in np.flatnonzero(d < limit):
+            out |= {i, int(j)}
+    return out
+
+
 def layout(mol, image: Dict[int, Tuple[float, float]]) -> Tuple[str, str, Tuple[str, ...]]:
     """(MOL block, coordinate_source, atom_sources) for an RDKit molecule and the image
     coordinates (block units) of some of its atoms (module doc, step 4)."""
@@ -252,13 +284,28 @@ def layout(mol, image: Dict[int, Tuple[float, float]]) -> Tuple[str, str, Tuple[
         source = "image"
         sources = ["image"] * n
     else:
-        rdDepictor.Compute2DCoords(mol, coordMap={i: Point2D(x, y) for i, (x, y) in pts.items()},
-                                   canonOrient=False)
-        pos = mol.GetConformer().GetPositions()
-        sources = ["generated"] * n
-        for i, (x, y) in pts.items():
-            if abs(pos[i][0] - x) <= _MOVED and abs(pos[i][1] - y) <= _MOVED:
-                sources[i] = "image"
+        systems = _ring_systems(mol)
+        for attempt in range(_RETRIES + 1):
+            if len(pts) < MIN_IMAGE_ATOMS:
+                return _generated(mol)
+            mol.RemoveAllConformers()
+            rdDepictor.Compute2DCoords(mol, coordMap={i: Point2D(x, y) for i, (x, y) in pts.items()},
+                                       canonOrient=False)
+            pos = mol.GetConformer().GetPositions()[:, :2]
+            sources = ["generated"] * n
+            for i, (x, y) in pts.items():
+                if abs(pos[i][0] - x) <= _MOVED and abs(pos[i][1] - y) <= _MOVED:
+                    sources[i] = "image"
+            clash = _clashes(mol, pos, {i for i in range(n) if sources[i] == "generated"})
+            if not clash or attempt == _RETRIES:
+                break
+            # a generated atom landed on another atom: the image atoms there (and the rest of
+            # their ring systems) are laid out by RDKit too, and the layout is redone
+            drop = {a for a in clash if a in pts}
+            for ring in systems:
+                if ring & drop:
+                    drop |= ring
+            pts = {i: p for i, p in pts.items() if i not in drop}
         kept = sources.count("image")
         if kept < MIN_IMAGE_ATOMS:
             return _generated(mol)
