@@ -67,20 +67,20 @@ After a passing check the tool writes:
 
 ## Commands used for the decimer 3.0 models
 
-The default model (`model="v3"`, folder `decimer_v3_torch`, checkpoint OPEN 90):
+The default model (`model="v3"`, folder `decimer_v3_torch`, "DECIMER v3 open": checkpoint
+m7_opentwin_us_rv3 step 853000):
 
 ```
-cd DECIMER-Image_Transformer
 A=/home/kohulan/DECIMER_v3_release_artifacts
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/home/kohulan/DECIMER_V3 JAX_PLATFORMS=cpu \
-taskset -c 24-35 python training/export_torch/convert.py \
-  --checkpoint $A/ckpt_m7_open90_rv3_575000/575000 \
-  --run-config $A/ckpt_m7_open90_rv3_575000/config.json \
+taskset -c 40-55 python training/export_torch/convert.py \
+  --checkpoint $A/ckpt_m7_opentwin_us_rv3_853000/853000 \
+  --run-config $A/ckpt_m7_opentwin_us_rv3_853000/run_config.json \
   --vocab $A/v3_onnx_dev/vocab_chembl37_mg4.json \
-  --decimer3-json $A/v3_package_open90/decimer_v3_onnx/decimer3.json \
-  --out $A/torch_port/v3_torch_open90 --name decimer_v3_torch \
+  --decimer3-json $A/v3_package_open_twin853/decimer_v3_onnx/decimer3.json \
+  --out $A/torch_port/v3_torch_open_twin853 --name decimer_v3_torch \
   --check-tfrecord $A/bench_ref/tfr/test_trim_hand_drawn --check-n 16 \
-  --compare-onnx $A/v3_package_open90/decimer_v3_onnx
+  --compare-onnx $A/v3_package_open_twin853/decimer_v3_onnx
 ```
 
 The non-commercial model (`model="v3-nc"`, folder `decimer_v3_nc_torch`, W(0.25), with
@@ -98,7 +98,7 @@ taskset -c 36-47 python training/export_torch/convert.py \
   --compare-onnx $A/v3_package_nc_w025/decimer_v3_nc_onnx
 ```
 
-For a new checkpoint with the same architecture (for example the final open model): first
+For a new checkpoint with the same architecture: first
 export it to ONNX with `export_onnx.py`, then run the command above with the new
 `--checkpoint`, `--run-config`, `--decimer3-json` and `--compare-onnx` (the new ONNX
 folder), and put the new zip's SHA-256 into the `ModelSpec` in `DECIMER/decimer.py`.
@@ -108,7 +108,7 @@ folder), and put the new zip's SHA-256 into the `ModelSpec` in `DECIMER/decimer.
 - GroupNorm and LayerNorm in `_torch_net.py` take two-pass statistics (mean with one
   correction pass, then the variance of the centred values), for the reason given in
   `training/export_v3/README.md` ("Why `accurate_norms` is mandatory"). Measured on 4
-  check images of OPEN 90 against the same network in float64: the image memory is
+  check images of an earlier open checkpoint (OPEN 90, same architecture) against the same network in float64: the image memory is
   0.7-3e-6 (relative) off with two-pass norms, 4e-5-1.6e-4 with torch's native
   `F.group_norm` / `F.layer_norm`, and JAX float32 itself is 4e-5 off. The two-pass norms
   cost about 15 % of the encoder time.
@@ -130,5 +130,5 @@ Results for the decimer 3.0 zips (16 check images each, torch 2.16.0+cpu, 4 thre
 
 | zip | SHA-256 | check | step-0 logit diff | same ids as ONNX |
 |---|---|---|---|---|
-| `decimer_v3_torch.zip` (OPEN 90), 785,587,928 bytes | `d4b33f53f48739d952e67d335341c14b2b992ec395db49cc4476277ed65dfeab` | 16/16 | 3.62e-05 | 16/16 |
+| `decimer_v3_torch.zip` (open twin 853k), 785,611,611 bytes | `14738d98cd7a826325de7b5970fd7c19aab90764a83acf607b1eaf7186077cbe` | 16/16 | 4.96e-05 | 16/16 |
 | `decimer_v3_nc_torch.zip` (W(0.25)), 785,348,196 bytes | `008f6dda5082d7ad6761755f7d16b945a2eff8ad5ef4a1aa4fb731403a279785` | 16/16 | 4.96e-05 | 16/16 |

@@ -48,12 +48,12 @@ V2_MODEL_SPECS = {
 # The DECIMER 3 model as ONNX files (exported with training/export_v3/). Its
 # decimer3.json lists the post-processing rules. An empty URL: not published yet.
 _V3_FILES = ("encoder.onnx", "encoder.onnx.data", "step.onnx", "step.onnx.data", "decimer3.json")
-# The default DECIMER 3 model ("auto", "v3"): checkpoint OPEN 90, trained on openly
-# licensed data only.
+# The default DECIMER 3 model ("auto", "v3"), "DECIMER v3 open": checkpoint
+# m7_opentwin_us_rv3 step 853000, trained on openly licensed data only (MIT).
 V3_MODEL_SPEC = runtime.ModelSpec(
     folder="decimer_v3_onnx",
     url="",
-    sha256="24757f523da8552544d4276602f8bef431d8d7a3d565741289bbfe578f451c81",
+    sha256="3328be29ae095e247acb30df855233818b614c502aa45814ea68b51b5979513f",
     files=_V3_FILES,
 )
 # The optional DECIMER 3 model (model="v3-nc"): more accurate, but its training data
@@ -72,7 +72,7 @@ _V3_TORCH_FILES = ("model.safetensors", "decimer3.json")
 V3_TORCH_MODEL_SPEC = runtime.ModelSpec(
     folder="decimer_v3_torch",
     url="",
-    sha256="d4b33f53f48739d952e67d335341c14b2b992ec395db49cc4476277ed65dfeab",
+    sha256="14738d98cd7a826325de7b5970fd7c19aab90764a83acf607b1eaf7186077cbe",
     files=_V3_TORCH_FILES,
 )
 V3_NC_TORCH_MODEL_SPEC = runtime.ModelSpec(
@@ -83,7 +83,7 @@ V3_NC_TORCH_MODEL_SPEC = runtime.ModelSpec(
 )
 # hand_drawn=True uses DECIMER 3 only if it beats the DECIMER 2 hand-drawn model on
 # the 5,088-image hand-drawn benchmark (checked before each release); else DECIMER 2.
-# Exact match on the 5,088 images: DECIMER 3 75.1 % (v3-nc: 83.0 %), DECIMER 2
+# Exact match on the 5,088 images: DECIMER 3 78.0 % (v3-nc: 83.0 %), DECIMER 2
 # hand-drawn 72.5 %.
 V3_FOR_HAND_DRAWN = True
 MODEL_CHOICES = ("auto", "v3", "v3-nc", "v2")

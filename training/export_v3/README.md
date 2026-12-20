@@ -63,23 +63,28 @@ After a passing check the tool writes:
 
 ## Commands used for the decimer 3.0 models
 
-The default model (`model="v3"`, folder `decimer_v3_onnx`, checkpoint OPEN 90):
+The default model (`model="v3"`, folder `decimer_v3_onnx`, "DECIMER v3 open": checkpoint
+m7_opentwin_us_rv3 step 853000, openly licensed data only, MIT):
 
 ```
 cd DECIMER-Image_Transformer
 A=/home/kohulan/DECIMER_v3_release_artifacts
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/home/kohulan/DECIMER_V3 JAX_PLATFORMS=cpu \
-taskset -c 8-15 python training/export_v3/export_onnx.py \
-  --checkpoint $A/ckpt_m7_open90_rv3_575000/575000 \
-  --run-config $A/ckpt_m7_open90_rv3_575000/config.json \
+taskset -c 40-55 python training/export_v3/export_onnx.py \
+  --checkpoint $A/ckpt_m7_opentwin_us_rv3_853000/853000 \
+  --run-config $A/ckpt_m7_opentwin_us_rv3_853000/run_config.json \
   --vocab $A/v3_onnx_dev/vocab_chembl37_mg4.json \
-  --out $A/v3_package_open90 --name decimer_v3_onnx \
-  --postprocess hybrid_c,p2,m7 --m7-rules R1a,R1b,R1c,R2,R3 \
-  --postprocess-note "as the cluster benchmark run pred_m7_open90_rv3_575000_hybC_p2_m7fix (m7fix: the 5 m7 rules kept by the pre-registered breakage limit)" \
-  --model-note "DECIMER 3, checkpoint m7_open90_rv3 step 575000 (OPEN 90: trained on openly licensed data only)" \
-  --checkpoint-label "m7_open90_rv3 step 575000" \
+  --out $A/v3_package_open_twin853 --name decimer_v3_onnx \
+  --postprocess hybrid_c,p2 \
+  --postprocess-note "as the cluster clean-up run analysis/pilot8/readout/finals/t7/twin_853000/hybC_p2 (hybrid C + P2, no m7 rules)" \
+  --model-note "DECIMER 3 open model (model=\"v3\", the default): m7_opentwin_us_rv3 step 853000, trained on openly licensed data only. MIT licence." \
+  --checkpoint-label "m7_opentwin_us_rv3 step 853000" \
   --check-tfrecord $A/bench_ref/tfr/test_trim_hand_drawn --check-n 16
 ```
+
+It passed the check (16/16 images, step-0 logit diff 5.34e-05); zip SHA-256
+`3328be29ae095e247acb30df855233818b614c502aa45814ea68b51b5979513f`. It replaces the earlier
+stand-in default (OPEN 90, m7_open90_rv3 step 575000, with the 5 m7 rules), which is not released.
 
 The non-commercial model (`model="v3-nc"`, folder `decimer_v3_nc_onnx`): the release weight mix
 W(0.25) = 0.75 x model 7 (m7_v2all_us_rv3 step 853000) + 0.25 x M7F (hdc8b_m7f_us step 50000).
