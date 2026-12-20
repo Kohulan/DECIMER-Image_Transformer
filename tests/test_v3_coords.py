@@ -419,21 +419,30 @@ def test_command_line_prints_the_molblock(fake, monkeypatch, capsys):
 # ---------------------------------------------------------------------------
 @pytest.mark.model
 @pytest.mark.parametrize("model", ["v3", "v3-nc"])
-def test_caffeine_coordinates_on_both_backends(model):
+def test_caffeine_coordinates(model):
+    from DECIMER import decimer as decimer_module
+    from DECIMER.v3 import prep
+    x = prep.to_model_input(prep.trim_image(IMAGE))
+    onnx = decimer_module._lazy(decimer_module._v3_name(model, "onnx"))
+    a = onnx.decode_with_block(x)
+    assert a.block and a.closed and a.text == onnx.predict_text(x)[0]
+    r = predict_SMILES(IMAGE, model=model, coordinates=True)
+    assert r.smiles == predict_SMILES(IMAGE, model=model) == "CN1C=NC2=C1C(=O)N(C)C(=O)N2C"
+    assert r.coordinate_source == "image" and len(r.atom_sources) == 14
+
+
+@pytest.mark.model
+@pytest.mark.parametrize("model", ["v3", "v3-nc"])
+def test_caffeine_coordinates_are_the_same_on_both_backends(model):
     pytest.importorskip("torch")
     from DECIMER import decimer as decimer_module
     from DECIMER.v3 import prep
     x = prep.to_model_input(prep.trim_image(IMAGE))
     onnx = decimer_module._lazy(decimer_module._v3_name(model, "onnx"))
     torch_ = decimer_module._lazy(decimer_module._v3_name(model, "torch"))
-    a, b = onnx.decode_with_block(x), torch_.decode_with_block(x)
-    assert a.ids == b.ids and a.block and a.closed
-    assert a.text == onnx.predict_text(x)[0]
-    ra = predict_SMILES(IMAGE, model=model, coordinates=True)
-    rb = predict_SMILES(IMAGE, model=model, coordinates=True, backend="torch")
-    assert ra == rb
-    assert ra.smiles == predict_SMILES(IMAGE, model=model) == "CN1C=NC2=C1C(=O)N(C)C(=O)N2C"
-    assert ra.coordinate_source == "image" and len(ra.atom_sources) == 14
+    assert onnx.decode_with_block(x).ids == torch_.decode_with_block(x).ids
+    assert predict_SMILES(IMAGE, model=model, coordinates=True) == \
+        predict_SMILES(IMAGE, model=model, coordinates=True, backend="torch")
 
 
 def test_command_line_without_a_molblock_exits_with_status_1(fake, monkeypatch, capsys):
