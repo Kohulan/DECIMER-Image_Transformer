@@ -14,6 +14,7 @@ import numpy as np
 import DECIMER.pre_process as pre_process
 import DECIMER.utils as utils
 from DECIMER import runtime
+from DECIMER.result import DecimerResult
 from DECIMER.tokenizer import Tokenizer
 from DECIMER.v2_onnx import V2OnnxModel
 
@@ -473,7 +474,8 @@ def predict_SMILES(
     output: str = "smiles",
     postprocess: bool = True,
     backend: str = "onnx",
-) -> Union[str, Tuple[str, List[Tuple[str, float]]]]:
+    coordinates: bool = False,
+) -> Union[str, Tuple[str, List[Tuple[str, float]]], DecimerResult]:
     """Predicts SMILES representation of a molecule depicted in the given image.
 
     Args:
@@ -503,10 +505,22 @@ def predict_SMILES(
             TensorFlow, DECIMER 2 only (model="v2" or confidence=True; pip install
             decimer[tf]): the original SavedModels of decimer 2.x, run as decimer
             2.8.1 ran them, for backwards compatibility.
+        coordinates (bool): DECIMER 3 only (model "auto", "v3" or "v3-nc"; backend
+            "onnx" or "torch"; not with confidence=True). Also return 2D atom
+            coordinates: the model writes a coordinate block after the SMILES, read
+            from the image. Returns a DecimerResult instead of a string: .smiles is
+            the string the call returns without coordinates=True, .molblock a MOL
+            block with the coordinates (None if RDKit cannot read the prediction),
+            .coordinate_source "image" (all atoms from the image), "image +
+            generated" (the atoms that pass the checks from the image, the rest laid
+            out by RDKit) or "generated" (all laid out by RDKit), .atom_sources the
+            source of each atom of the MOL block. The decode is a little longer (the
+            block); the SMILES is the same. Needs RDKit.
 
     Returns:
         str: SMILES representation of the molecule in the input image. With
             confidence=True, a tuple (SMILES, list of (token, confidence value)).
+            With coordinates=True, a DecimerResult (str(result) is result.smiles).
 
     Warns:
         UserWarning: if the prediction reached the maximum output length of the
@@ -518,6 +532,17 @@ def predict_SMILES(
     if output not in OUTPUT_CHOICES:
         raise ValueError(f"output must be 'smiles' or 'cxsmiles', not {output!r}")
     _check_backend(backend)
+    if coordinates:
+        if confidence or model == "v2" or backend == "tf":
+            raise ValueError(
+                "coordinates=True needs DECIMER 3 (model 'auto', 'v3' or 'v3-nc' with "
+                "backend 'onnx' or 'torch', without confidence=True)"
+            )
+        if model == "auto" and hand_drawn and not V3_FOR_HAND_DRAWN:
+            raise ValueError(
+                "coordinates=True needs DECIMER 3; hand_drawn=True uses DECIMER 2 in this "
+                "version: pass model='v3'"
+            )
     if confidence:
         if model in ("v3", "v3-nc"):
             raise ValueError(
@@ -543,9 +568,14 @@ def predict_SMILES(
 
     trimmed = v3_prep.trim_image(image_input)  # an unreadable image fails here, before any download
     v3_model = _lazy(_v3_name(model, backend))
-    smiles, cut_off = v3_pipeline.predict(
-        v3_model, image_input, trimmed, postprocess=postprocess, output=output
-    )
+    if coordinates:
+        smiles, cut_off = v3_pipeline.predict_with_coordinates(
+            v3_model, image_input, trimmed, postprocess=postprocess, output=output
+        )
+    else:
+        smiles, cut_off = v3_pipeline.predict(
+            v3_model, image_input, trimmed, postprocess=postprocess, output=output
+        )
     if cut_off:
         warnings.warn(
             "The prediction reached the maximum output length of the model "
@@ -561,9 +591,12 @@ def main():
     """Command line: print the SMILES of one image.
 
     decimer IMAGE [--hand-drawn] [--model auto|v3|v3-nc|v2] [--output smiles|cxsmiles]
-                  [--no-postprocess] [--backend onnx|torch|tf]
+                  [--no-postprocess] [--backend onnx|torch|tf] [--coordinates]
 
-    The options are those of predict_SMILES. Without an image, print the usage.
+    The options are those of predict_SMILES. --coordinates prints the MOL block with the
+    2D atom coordinates instead of the SMILES (a .mol file: decimer IMAGE --coordinates >
+    out.mol); if RDKit cannot read the prediction, it prints nothing, writes the SMILES
+    to stderr and exits with status 1. Without an image, print the usage.
     """
     import argparse
 
@@ -584,10 +617,22 @@ def main():
                         help="onnx (default), torch (DECIMER 3 on PyTorch, pip install "
                              "decimer[torch]) or tf (DECIMER 2 on TensorFlow, pip install "
                              "decimer[tf])")
+    parser.add_argument("--coordinates", action="store_true",
+                        help="DECIMER 3 only: print the MOL block with the 2D atom "
+                             "coordinates instead of the SMILES")
     args = parser.parse_args()
-    print(predict_SMILES(args.image, hand_drawn=args.hand_drawn, model=args.model,
-                         output=args.output, postprocess=not args.no_postprocess,
-                         backend=args.backend))
+    options = dict(hand_drawn=args.hand_drawn, model=args.model, output=args.output,
+                   postprocess=not args.no_postprocess, backend=args.backend)
+    if not args.coordinates:
+        print(predict_SMILES(args.image, **options))
+        return
+    result = predict_SMILES(args.image, coordinates=True, **options)
+    if result.molblock is None:
+        print(f"no MOL block: RDKit cannot read the prediction {result.smiles!r}",
+              file=sys.stderr)
+        sys.exit(1)
+    else:
+        print(result.molblock, end="")
 
 
 if __name__ == "__main__":

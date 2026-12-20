@@ -1,9 +1,19 @@
 """predict_SMILES(..., coordinates=True): the forced coordinate block, its parsing and the
 atom coordinates. Offline except the tests marked model."""
+import json
+import sys
+from pathlib import Path
+
 import numpy as np
 import pytest
 
+from DECIMER import DecimerResult, predict_SMILES
+from DECIMER.v3 import coordtext as ct
 from DECIMER.v3.model import BLOCK_CLOSE, BLOCK_OPEN, CXSMI_CLOSE, ForcedBlock, V3ModelBase
+from DECIMER.v3.record import tokenize
+
+coords = pytest.importorskip("DECIMER.v3.coords")
+pytest.importorskip("rdkit")
 
 
 # ---------------------------------------------------------------------------
@@ -158,3 +168,280 @@ def test_decode_with_block_keeps_the_text_and_cut_off_of_the_plain_decode():
     m = _StepModel([3] + [5] * 60, max_steps=10)
     bd = m.decode_with_block(None)
     assert (bd.text, bd.cut_off) == m.predict_text(None) and bd.cut_off and bd.block == ""
+
+
+# ---------------------------------------------------------------------------
+# Parsing the block (port of decimer3_jax coordtext / graph)
+# ---------------------------------------------------------------------------
+FIXTURE = Path(__file__).resolve().parent / "coords_fixture.json"
+
+
+def _fixture_rows():
+    return json.loads(FIXTURE.read_text())["rows"]
+
+
+@pytest.mark.parametrize("row", _fixture_rows())
+def test_the_parser_gives_the_numbers_of_the_original(row):
+    # parents and xy were written by the original decimer3_jax code on real model outputs
+    _, parents = ct.parse_tree(tokenize(row["text"]))
+    assert parents == row["parents"]
+    xy = ct.decode(parents, list(row["block"]))
+    if row["xy"] is None:
+        assert xy is None
+    else:
+        assert xy is not None and np.array_equal(xy, np.array(row["xy"], np.float64))
+    # decode_prefix places the same atoms as decode as far as the block fits
+    pxy, k = ct.decode_prefix(parents, list(row["block"]))
+    if xy is not None:
+        assert k == len(parents) and np.array_equal(pxy, xy)
+    else:
+        assert 0 < k <= len(parents)
+
+
+def test_the_fixture_covers_valid_and_invalid_blocks():
+    rows = _fixture_rows()
+    assert sum(r["xy"] is None for r in rows) >= 5 and sum(r["xy"] is not None for r in rows) >= 5
+    assert any("." in r["text"] for r in rows) and any("ϛ" in r["block"] for r in rows)
+
+
+def test_a_known_block():
+    # ethanol drawn as a zigzag: C0 at the origin, C1 at 60 degrees, O2 turned by -60 degrees
+    text = "<cxsmi>CCO</cxsmi>"
+    _, parents = ct.parse_tree(tokenize(text))
+    assert parents == [-1, 0, 1]
+    xy = ct.decode(parents, ["«", "ζ", "η", "»"])
+    assert np.allclose(xy, [[0, 0], [0.5, np.sqrt(3) / 2], [1.5, np.sqrt(3) / 2]])
+    # one entry missing or one too many: not valid; decode_prefix places what fits
+    assert ct.decode(parents, ["«", "ζ", "»"]) is None
+    assert ct.decode(parents, ["«", "ζ", "η", "η", "»"]) is None
+    pxy, k = ct.decode_prefix(parents, ["«", "ζ", "»"])
+    assert k == 2 and np.allclose(pxy[:2], xy[:2])
+    # labels are not atoms; a fragment root has no parent
+    _, parents = ct.parse_tree(tokenize("<cxsmi>C*<r>R1</r>.CC</cxsmi>"))
+    assert parents == [-1, 0, -1, 2]
+
+
+# ---------------------------------------------------------------------------
+# Checks, layout and sources (RDKit)
+# ---------------------------------------------------------------------------
+def _hexane_ring_block():
+    """Cyclohexane C1CCCCC1 as a regular hexagon: the block of a perfect drawing."""
+    return "«" + "ζ" + "ζ" * 4 + "»"  # turn +60 degrees at every atom
+
+
+def test_checks_keep_a_good_ring_and_drop_a_bad_atom():
+    text = "<cxsmi>C1CCCCC1</cxsmi>"
+    _, bonds, parents = ct.parse_graph_tree(tokenize(text))
+    xy, k = ct.decode_prefix(parents, list(_hexane_ring_block()))
+    assert k == 6
+    assert coords.check_atoms(xy, k, bonds, parents, True) == [True] * 6
+    bad = xy.copy()
+    bad[3] = bad[2] + 3 * (bad[3] - bad[2])  # bond 2-3 three units long; atoms 4 and 5 hang from 3
+    assert coords.check_atoms(bad, k, bonds, parents, True) == [True, True, True, False, False, False]
+    clash = xy.copy()
+    clash[4] = clash[1] + 0.05  # atom 4 on top of atom 1
+    kept = coords.check_atoms(clash, k, bonds, parents, True)
+    assert kept[:4] == [True] * 4 and not kept[4]
+    # an invalid block (entries out of step): nothing after the first failing atom
+    kept = coords.check_atoms(clash, k, bonds, parents, False)
+    assert kept == [True] * 4 + [False, False]
+
+
+def _xy(molblock):
+    from rdkit import Chem
+    mol = Chem.MolFromMolBlock(molblock, removeHs=False)
+    return mol, mol.GetConformer().GetPositions()[:, :2]
+
+
+def test_a_full_block_gives_image_coordinates():
+    text = "<cxsmi>C1CCCCC1</cxsmi>"
+    r = coords.build_result("C1CCCCC1", text, _hexane_ring_block(), text)
+    assert r.coordinate_source == "image" and r.atom_sources == ("image",) * 6
+    mol, xy = _xy(r.molblock)
+    d = [np.hypot(*(xy[b.GetBeginAtomIdx()] - xy[b.GetEndAtomIdx()])) for b in mol.GetBonds()]
+    assert np.allclose(d, 1.5, atol=1e-3)  # scaled to the RDKit bond length
+    assert "3D" not in r.molblock.splitlines()[1]
+
+
+def test_a_partial_block_keeps_the_scaffold_and_rdkit_places_the_rest():
+    text = "<cxsmi>C1CCCCC1CCO</cxsmi>"
+    block = _hexane_ring_block()[:-1] + "»"  # the ring only: three entries missing
+    _, parents = ct.parse_tree(tokenize(text))
+    ring = ct.decode_prefix(parents, list(block))[0][:6] * 1.5
+    r = coords.build_result("C1CCCCC1CCO", text, block, text)
+    assert r.coordinate_source == "image + generated"
+    assert r.atom_sources == ("image",) * 6 + ("generated",) * 3
+    mol, xy = _xy(r.molblock)
+    assert np.allclose(xy[:6], ring, atol=1e-3)  # the image atoms stay where the image put them
+    assert mol.GetNumAtoms() == 9
+
+
+def test_fewer_than_three_image_atoms_generate_everything():
+    text = "<cxsmi>CCOCC</cxsmi>"
+    r = coords.build_result("CCOCC", text, "«ζ»", text)
+    assert r.coordinate_source == "generated" and r.atom_sources == ("generated",) * 5
+    r = coords.build_result("CCOCC", text, "", text)  # no block at all
+    assert r.coordinate_source == "generated"
+
+
+def test_atoms_changed_by_post_processing_are_generated():
+    # P2 writes the label atom *<r>OMe</r> out as O and C: those two atoms are new
+    before = "<cxsmi>C1CCCCC1*<r>OMe</r></cxsmi>"
+    after = "<cxsmi>C1CCCCC1O(C)</cxsmi>"
+    block = "«" + "ζ" * 5 + "ζ" + "»"
+    r = coords.build_result("C1CCCCC1O(C)", before, block, after)
+    assert r.atom_sources == ("image",) * 6 + ("generated",) * 2
+    assert r.coordinate_source == "image + generated"
+
+
+def test_unreadable_prediction_gives_no_molblock():
+    r = coords.build_result("CCCC(C", "<cxsmi>CCCC(C", "", "<cxsmi>CCCC(C")
+    assert r == DecimerResult("CCCC(C", None, None, ())
+    r = coords.build_result("C1CC", "<cxsmi>C1CC</cxsmi>", "«ζζ»", "<cxsmi>C1CC</cxsmi>")
+    assert r.molblock is None and str(r) == "C1CC"
+
+
+def test_labels_and_explicit_hydrogens_stay_in_the_molblock():
+    text = "<cxsmi>[H]C(C)*<r>R1</r></cxsmi>"
+    r = coords.build_result("[H]C(C)*", text, "", text)
+    assert r.molblock.count("\n") > 5 and "R1" in r.molblock
+    assert len(r.atom_sources) == 4  # the [H] atom is kept
+
+
+def test_result_object():
+    r = DecimerResult("CCO", None, None, ())
+    assert str(r) == "CCO"
+    with pytest.raises(Exception):
+        r.smiles = "C"
+    import DECIMER
+    assert DECIMER.DecimerResult is DecimerResult
+
+
+# ---------------------------------------------------------------------------
+# predict_SMILES(..., coordinates=True) with a fake model
+# ---------------------------------------------------------------------------
+IMAGE = str(Path(__file__).resolve().parent / "caffeine.png")
+
+
+class FakeV3(V3ModelBase):
+    """A V3ModelBase with scripted texts and blocks per decode pass."""
+
+    def __init__(self, passes, rules=()):
+        self.folder = "fake"
+        self.tokens = TOKENS
+        self.vocab_size, self.block_first_id = V, B
+        self.start_id, self.end_id, self.pad_id = 1, END, 0
+        self.max_steps = 512
+        self.config = {"postprocess": list(rules)}
+        self.passes = passes  # [(text, block)]
+        self.calls = []
+
+    def predict_text(self, model_input):
+        self.calls.append("plain")
+        return self.passes[min(len(self.calls), len(self.passes)) - 1][0], False
+
+    def decode_with_block(self, model_input):
+        from DECIMER.v3.model import BlockDecode
+        self.calls.append("block")
+        text, block = self.passes[min(len(self.calls), len(self.passes)) - 1]
+        return BlockDecode(ids=(), text=text, cut_off=False, block=block, forced=True,
+                           force_pos=0, closed=True, n_off=0, p_open=0.0)
+
+
+@pytest.fixture
+def fake(monkeypatch):
+    import DECIMER.decimer as decimer_module
+    holder = {}
+
+    def install(name, model):
+        monkeypatch.setitem(decimer_module._lazy_loaders, name, lambda: model)
+        vars(decimer_module).pop(name, None)
+        holder[name] = model
+        return model
+
+    yield install
+    for name in holder:
+        vars(decimer_module).pop(name, None)
+
+
+def test_coordinates_true_returns_a_result_with_the_default_string(fake):
+    m = fake("DECIMER_3", FakeV3([("<cxsmi>C1CCCCC1*<r>R1</r></cxsmi>", _hexane_ring_block())]))
+    r = predict_SMILES(IMAGE, coordinates=True)
+    assert isinstance(r, DecimerResult)
+    assert r.smiles == predict_SMILES(IMAGE) == "C1CCCCC1*"
+    assert predict_SMILES(IMAGE, coordinates=True, output="cxsmiles").smiles == \
+        predict_SMILES(IMAGE, output="cxsmiles") == "C1CCCCC1* |$;;;;;;R1$|"
+    assert r.coordinate_source == "image + generated" and len(r.atom_sources) == 7
+    assert m.calls == ["block", "plain", "block", "plain"]  # the default path never decodes a block
+
+
+def test_hybrid_rule_c_takes_the_block_of_the_pass_it_keeps(fake):
+    trim = ("<cxsmi>CC=CC</cxsmi>", "")
+    dec = ("<cxsmi>C/C=C/C</cxsmi>", "«ζηζ»")
+    m = fake("DECIMER_3", FakeV3([trim, dec], rules=("hybrid_c",)))
+    r = predict_SMILES(IMAGE, coordinates=True)
+    assert r.smiles == "C/C=C/C" and r.coordinate_source == "image"
+    assert m.calls == ["block", "block"]
+
+
+def test_coordinates_need_decimer_3(fake):
+    m = fake("DECIMER_3", FakeV3([("<cxsmi>CO</cxsmi>", "")]))
+    for kw in ({"model": "v2"}, {"confidence": True}, {"backend": "tf"},
+               {"model": "v2", "backend": "tf"}):
+        with pytest.raises(ValueError, match="coordinates=True"):
+            predict_SMILES(IMAGE, coordinates=True, **kw)
+    assert m.calls == []
+
+
+def test_a_cut_off_prediction_warns_and_gives_no_molblock(fake):
+    m = fake("DECIMER_3", FakeV3([("<cxsmi>CCCC(C", "")]))
+    m.decode_with_block = lambda x: __import__("DECIMER.v3.model", fromlist=["BlockDecode"]).BlockDecode(
+        (), "<cxsmi>CCCC(C", True, "", False, -1, False, 0, 0.0)
+    with pytest.warns(UserWarning, match="maximum output length"):
+        r = predict_SMILES(IMAGE, coordinates=True)
+    assert r.smiles == "CCCC(C" and r.molblock is None and r.coordinate_source is None
+
+
+def test_command_line_prints_the_molblock(fake, monkeypatch, capsys):
+    import DECIMER.decimer as decimer_module
+    fake("DECIMER_3", FakeV3([("<cxsmi>C1CCCCC1</cxsmi>", _hexane_ring_block())]))
+    monkeypatch.setattr(sys, "argv", ["decimer", IMAGE, "--coordinates"])
+    decimer_module.main()
+    out = capsys.readouterr().out
+    assert out.rstrip().endswith("M  END") and "V2000" in out
+    monkeypatch.setattr(sys, "argv", ["decimer", IMAGE])
+    decimer_module.main()
+    assert capsys.readouterr().out == "C1CCCCC1\n"
+
+
+# ---------------------------------------------------------------------------
+# The real models (DECIMER_MODEL_DIR or the download)
+# ---------------------------------------------------------------------------
+@pytest.mark.model
+@pytest.mark.parametrize("model", ["v3", "v3-nc"])
+def test_caffeine_coordinates_on_both_backends(model):
+    pytest.importorskip("torch")
+    from DECIMER import decimer as decimer_module
+    from DECIMER.v3 import prep
+    x = prep.to_model_input(prep.trim_image(IMAGE))
+    onnx = decimer_module._lazy(decimer_module._v3_name(model, "onnx"))
+    torch_ = decimer_module._lazy(decimer_module._v3_name(model, "torch"))
+    a, b = onnx.decode_with_block(x), torch_.decode_with_block(x)
+    assert a.ids == b.ids and a.block and a.closed
+    assert a.text == onnx.predict_text(x)[0]
+    ra = predict_SMILES(IMAGE, model=model, coordinates=True)
+    rb = predict_SMILES(IMAGE, model=model, coordinates=True, backend="torch")
+    assert ra == rb
+    assert ra.smiles == predict_SMILES(IMAGE, model=model) == "CN1C=NC2=C1C(=O)N(C)C(=O)N2C"
+    assert ra.coordinate_source == "image" and len(ra.atom_sources) == 14
+
+
+def test_command_line_without_a_molblock_exits_with_status_1(fake, monkeypatch, capsys):
+    import DECIMER.decimer as decimer_module
+    fake("DECIMER_3", FakeV3([("<cxsmi>C1CC</cxsmi>", "")]))
+    monkeypatch.setattr(sys, "argv", ["decimer", IMAGE, "--coordinates"])
+    with pytest.raises(SystemExit) as stop:
+        decimer_module.main()
+    assert stop.value.code == 1
+    out = capsys.readouterr()
+    assert out.out == "" and "C1CC" in out.err

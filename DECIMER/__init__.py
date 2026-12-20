@@ -29,6 +29,8 @@ With ``predict_SMILES(..., backend="torch")`` (``pip install decimer[torch]``) D
 runs on PyTorch instead, from its own model download; the predictions are the same.
 ``backend="tf"`` (``pip install decimer[tf]``) runs the DECIMER 2 models (``model="v2"``)
 on TensorFlow from the original SavedModels of decimer 2.x, for backwards compatibility.
+``predict_SMILES(..., coordinates=True)`` (DECIMER 3) also returns 2D atom coordinates
+read from the image, as a ``DecimerResult`` with a MOL block.
 
 For comments, bug reports, or feature ideas,
 please raise an issue on the GitHub repository.
@@ -37,6 +39,7 @@ please raise an issue on the GitHub repository.
 __version__ = "3.0.0"
 
 __all__ = [
+    "DecimerResult",
     "load_models",
     "predict_SMILES",
 ]
@@ -44,3 +47,4 @@ __all__ = [
 
 from .decimer import load_models
 from .decimer import predict_SMILES
+from .result import DecimerResult
