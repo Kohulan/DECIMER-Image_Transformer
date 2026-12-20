@@ -76,6 +76,7 @@ decimer structure.png
 decimer structure.png --output cxsmiles
 decimer structure.png --hand-drawn --model v2 --no-postprocess
 decimer structure.png --backend torch
+decimer structure.png --coordinates > structure.mol
 ```
 
 ### Options
@@ -89,6 +90,7 @@ All options are keywords with defaults, so code written for decimer 2.x keeps wo
 | `postprocess` | `True` (default), `False` | DECIMER 3 only. Runs the model's RDKit rules: a second preprocessing pass when the first prediction needs it, and abbreviations written out as atoms. |
 | `hand_drawn` | `False` (default), `True` | Kept for decimer 2.x code. DECIMER 3 reads hand-drawn structures too; with `model="v2"` it selects the DECIMER 2 hand-drawn model. |
 | `backend` | `"onnx"` (default), `"torch"`, `"tf"` | How the model runs. `"torch"` runs DECIMER 3 on PyTorch and gives the same predictions as ONNX Runtime. It uses an NVIDIA GPU if PyTorch finds one (see `DECIMER_DEVICE`). `"tf"` runs the DECIMER 2 models on TensorFlow, as decimer 2.8.1 did. Other combinations raise a `ValueError`. |
+| `coordinates` | `False` (default), `True` | DECIMER 3 only. Also returns 2D atom coordinates read from the image, as a result object instead of a string. See [Atom coordinates](#atom-coordinates). |
 | `confidence` | `False` (default), `True` | Deprecated. Returns per-token confidence values from the DECIMER 2 model, with a `DeprecationWarning`. DECIMER 3 gives no confidence values. |
 
 ```python
@@ -96,6 +98,30 @@ predict_SMILES("structure.png", output="cxsmiles")   # DECIMER 3, CXSMILES
 predict_SMILES("structure.png", model="v2")          # DECIMER 2, as in decimer 2.x
 predict_SMILES("structure.png", backend="torch")     # DECIMER 3 on PyTorch
 ```
+
+### Atom coordinates
+
+DECIMER 3 can also say where each atom is in the drawing. With `coordinates=True`, the model writes a
+coordinate block after the SMILES, and `predict_SMILES` returns a `DecimerResult`:
+
+```python
+result = predict_SMILES("structure.png", coordinates=True)
+result.smiles             # the same string as predict_SMILES("structure.png")
+result.molblock           # a MOL block with 2D coordinates (y axis up), or None if RDKit cannot read the prediction
+result.coordinate_source  # "image", "image + generated" or "generated"
+result.atom_sources       # "image" or "generated", one per atom of the MOL block
+```
+
+- `"image"`: every atom has a position from the image that passed the geometry checks (bond lengths, no
+  atoms on top of each other). The checks catch gross errors; they do not prove that a position is right.
+- `"image + generated"`: the atoms that passed the checks keep their image positions; RDKit places the others
+  around them.
+- `"generated"`: RDKit lays out the whole molecule.
+
+The SMILES does not change. The call takes a little longer, because the model writes the extra block. It works
+with `model="auto"`, `"v3"` and `"v3-nc"` on both `backend="onnx"` and `backend="torch"`. With DECIMER 2,
+`confidence=True` or `backend="tf"` it raises a `ValueError`. On the command line, `--coordinates` prints only
+the MOL block.
 
 ## Models
 

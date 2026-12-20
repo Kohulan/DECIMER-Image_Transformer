@@ -22,6 +22,8 @@ class DecimerResult:
             the coordinate block that the model read from the image), "image +
             generated" (the atoms of the image block that pass the checks, the rest
             placed by RDKit around them), "generated" (all placed by RDKit), or None.
+            "image" means that the atoms passed geometry checks (bond lengths, no atoms
+            on top of each other), not that every position is verified.
         atom_sources: per atom of the MOL block, "image" or "generated".
 
     str(result) is result.smiles.
