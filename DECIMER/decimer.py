@@ -34,13 +34,13 @@ _V2_FILES = ("encoder.onnx", "decoder_init.onnx", "decoder_step.onnx", "tokenize
 V2_MODEL_SPECS = {
     "DECIMER": runtime.ModelSpec(
         folder="decimer_v2_printed_onnx",
-        url="",
+        url="https://zenodo.org/records/25454666/files/decimer_v2_printed_onnx.zip?download=1",
         sha256="33169cc78f39976e8e57c044b0e5df429e502af95e6378adae49e673c6632534",
         files=_V2_FILES,
     ),
     "DECIMER_HandDrawn": runtime.ModelSpec(
         folder="decimer_v2_hand_drawn_onnx",
-        url="",
+        url="https://zenodo.org/records/25454666/files/decimer_v2_hand_drawn_onnx.zip?download=1",
         sha256="845faa32179669d43161cf34e11fc2cd71e4c4aa01462d2cab34abc47394870c",
         files=_V2_FILES,
     ),
@@ -53,7 +53,7 @@ _V3_FILES = ("encoder.onnx", "encoder.onnx.data", "step.onnx", "step.onnx.data",
 # m7_opentwin_us_rv3 step 853000, trained on openly licensed data only (MIT).
 V3_MODEL_SPEC = runtime.ModelSpec(
     folder="decimer_v3_onnx",
-    url="",
+    url="https://zenodo.org/records/25454666/files/decimer_v3_onnx.zip?download=1",
     sha256="3328be29ae095e247acb30df855233818b614c502aa45814ea68b51b5979513f",
     files=_V3_FILES,
 )
@@ -61,7 +61,7 @@ V3_MODEL_SPEC = runtime.ModelSpec(
 # includes a CC BY-NC-SA dataset, so the model download has a non-commercial licence.
 V3_NC_MODEL_SPEC = runtime.ModelSpec(
     folder="decimer_v3_nc_onnx",
-    url="",
+    url="https://zenodo.org/records/25454991/files/decimer_v3_nc_onnx.zip?download=1",
     sha256="8da1fc069a793c124afe8c77418b402896fc18080e7d4f37e8b8ce20e7db2cea",
     files=_V3_FILES,
 )
@@ -72,13 +72,13 @@ V3_NC_MODEL_SPEC = runtime.ModelSpec(
 _V3_TORCH_FILES = ("model.safetensors", "decimer3.json")
 V3_TORCH_MODEL_SPEC = runtime.ModelSpec(
     folder="decimer_v3_torch",
-    url="",
+    url="https://zenodo.org/records/25454666/files/decimer_v3_torch.zip?download=1",
     sha256="14738d98cd7a826325de7b5970fd7c19aab90764a83acf607b1eaf7186077cbe",
     files=_V3_TORCH_FILES,
 )
 V3_NC_TORCH_MODEL_SPEC = runtime.ModelSpec(
     folder="decimer_v3_nc_torch",
-    url="",
+    url="https://zenodo.org/records/25454991/files/decimer_v3_nc_torch.zip?download=1",
     sha256="008f6dda5082d7ad6761755f7d16b945a2eff8ad5ef4a1aa4fb731403a279785",
     files=_V3_TORCH_FILES,
 )
