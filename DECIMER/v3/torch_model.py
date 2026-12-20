@@ -199,6 +199,22 @@ class V3TorchModel(V3ModelBase):
                 token[0] = nxt
         return np.array(ids, np.int32)
 
+    def step_function(self, model_input: np.ndarray):
+        """The steps of decode_ids() for decode_with_block(): same caches, same step;
+        returns the logits row of each step as float32 numpy (np.argmax and torch.argmax
+        both take the first id of a tie, so the greedy choices are the same)."""
+        torch = self._torch
+        with torch.inference_mode():
+            caches = self._encode(model_input)
+        dec = self.net.dec
+
+        def step(tok: int, pos: int) -> np.ndarray:
+            with torch.inference_mode():
+                token = torch.tensor([tok], dtype=torch.long, device=self.device)
+                return dec.step(token, pos, caches)[0].float().cpu().numpy()
+
+        return step
+
     def step0_logits(self, model_input: np.ndarray) -> np.ndarray:
         """The logits of the first decode step (after <start>), all padded ids; for checks."""
         torch = self._torch
