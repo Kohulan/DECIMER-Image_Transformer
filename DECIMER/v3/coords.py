@@ -24,9 +24,11 @@ turns that block into the atom coordinates of the final prediction:
    RDKit bond length). All atoms from the image: "image". At least 3: the others are
    placed by RDKit (Compute2DCoords with the image atoms fixed): "image + generated".
    Fewer than 3: all placed by RDKit: "generated". If RDKit puts a generated atom on top
-   of another atom (closer than 0.3 bond lengths), the image atoms involved and the rest
-   of their ring systems are left to RDKit as well and the layout is redone (at most 3
-   times; chosen on the dev rows of the coordinate study, not on the test images). If
+   of another atom (closer than 0.3 bond lengths) or a bond of a generated atom crosses
+   another bond, the image atoms involved and the rest of their ring systems are left to
+   RDKit as well and the layout is redone (at most 3 times; then, if it is still not
+   clean and RDKit's own layout of the molecule is, that one is used; chosen on the dev
+   rows of the coordinate study, not on the test images). If
    the MOL block of an image layout does not read back as the same molecule (for example
    a cis/trans double bond drawn the other way round), the generated layout is used.
 """
@@ -240,10 +242,20 @@ def _ring_systems(mol) -> List[set]:
     return systems
 
 
+def _crosses(p1, p2, p3, p4) -> bool:
+    """The segments p1-p2 and p3-p4 cross (proper intersection)."""
+    def orient(a, b, c):
+        return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+    eps = 1e-9
+    return (orient(p1, p2, p3) * orient(p1, p2, p4) < -eps
+            and orient(p3, p4, p1) * orient(p3, p4, p2) < -eps)
+
+
 def _clashes(mol, pos: np.ndarray, generated: set) -> set:
-    """Atoms of the pairs closer than CLASH x the median bond length in which at least
-    one atom is generated."""
-    lengths = [float(np.hypot(*(pos[b.GetBeginAtomIdx()] - pos[b.GetEndAtomIdx()]))) for b in mol.GetBonds()]
+    """Atoms of the pairs closer than CLASH x the median bond length, and of the pairs of
+    crossing bonds, in which at least one atom is generated."""
+    bonds = [(b.GetBeginAtomIdx(), b.GetEndAtomIdx()) for b in mol.GetBonds()]
+    lengths = [float(np.hypot(*(pos[i] - pos[j]))) for i, j in bonds]
     if not lengths or not generated:
         return set()
     limit = CLASH * float(np.median(lengths))
@@ -253,6 +265,11 @@ def _clashes(mol, pos: np.ndarray, generated: set) -> set:
         d[i] = np.inf
         for j in np.flatnonzero(d < limit):
             out |= {i, int(j)}
+    for k, (a, b) in enumerate(bonds):
+        for u, v in bonds[k + 1:]:
+            atoms = {a, b, u, v}
+            if len(atoms) == 4 and atoms & generated and _crosses(pos[a], pos[b], pos[u], pos[v]):
+                out |= atoms
     return out
 
 
@@ -297,10 +314,18 @@ def layout(mol, image: Dict[int, Tuple[float, float]]) -> Tuple[str, str, Tuple[
                 if abs(pos[i][0] - x) <= _MOVED and abs(pos[i][1] - y) <= _MOVED:
                     sources[i] = "image"
             clash = _clashes(mol, pos, {i for i in range(n) if sources[i] == "generated"})
-            if not clash or attempt == _RETRIES:
+            if not clash:
                 break
-            # a generated atom landed on another atom: the image atoms there (and the rest of
-            # their ring systems) are laid out by RDKit too, and the layout is redone
+            if attempt == _RETRIES:
+                # still not clean: the RDKit layout of the whole molecule, if that one is
+                gen = _generated(Chem.Mol(mol))
+                back = Chem.MolFromMolBlock(gen[0], removeHs=False)
+                if back is not None and not _clashes(back, back.GetConformer().GetPositions()[:, :2], set(range(n))):
+                    return gen
+                break
+            # a generated atom landed on another atom, or a bond to a generated atom crosses
+            # another bond: the image atoms there (and the rest of their ring systems) are
+            # laid out by RDKit too, and the layout is redone
             drop = {a for a in clash if a in pts}
             for ring in systems:
                 if ring & drop:

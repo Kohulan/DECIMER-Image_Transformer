@@ -447,21 +447,39 @@ def test_command_line_without_a_molblock_exits_with_status_1(fake, monkeypatch, 
     assert out.out == "" and "C1CC" in out.err
 
 
+def _clean_layout(r):
+    """No generated atom closer than 0.3 bond lengths to another atom, and no bond of a
+    generated atom crossing another bond."""
+    mol, xy = _xy(r.molblock)
+    gen = {i for i, s in enumerate(r.atom_sources) if s == "generated"}
+    return not coords._clashes(mol, xy, gen)
+
+
 def test_a_generated_atom_on_top_of_an_image_atom_is_laid_out_again():
-    # a real model output (dev row of the coordinate study): with the image atoms that pass
-    # the checks fixed, RDKit puts generated atom 28 exactly on image atom 29; the image
-    # atoms there and their ring system are then laid out by RDKit as well
+    # real model outputs (dev rows of the coordinate study). Here, with the image atoms
+    # that pass the checks fixed, RDKit puts a generated atom on an image atom; the image
+    # atoms involved and their ring systems are laid out by RDKit as well, and the layout
+    # comes out clean with most image atoms kept
+    text = "<cxsmi>CC1=CC(=CC=C1)C2=NC3=C(CC4=C(C=NC(=C4O3)C)CO)C(=N2)SCC5=C(C=CC=C5)Cl</cxsmi>"
+    block = "\u00ab\u03d9\u0431\u044d" + "".join(
+        {"h": "\u03b7", "z": "\u03b6"}[c] for c in "hzzzzhhzzhhzhhhhzzzhzzhhzhhzzzzh") + "\u00bb"
+    _, parents = ct.parse_tree(tokenize(text))
+    _, bonds, _ = ct.parse_graph_tree(tokenize(text))
+    xy, k = ct.decode_prefix(parents, list(block))
+    kept = coords.check_atoms(xy, k, bonds, parents, True)
+    r = coords.build_result("x", text, block, text)
+    assert r.coordinate_source == "image + generated" and _clean_layout(r)
+    assert 3 <= r.atom_sources.count("image") < sum(kept)  # some image atoms were given up
+
+
+def test_a_layout_that_stays_unclean_is_generated():
+    # another dev row: after three rounds the layout around the fixed atoms still has a
+    # generated atom on another atom, and RDKit's own layout is clean: that one is used
     text = ("<cxsmi>CN1CCC2=C([C@@H]1CC3=CC(=C(C=C3)OC)C4=CC(=CC=C4O)C=O)C(=C(C(=C2)OC)O)"
             "OC5=CC6=C(CCN(C)C6=O)C=C5OC</cxsmi>")
-    block = ("«ϙбиζηηηηζηζηηη"
-             "ηζηζηζζζζηηζζζζ"
-             "ηζηηζζηηζζζηζηη"
-             "ζζηη»")
+    block = ("\u00ab\u03d9\u0431\u0438\u03b6\u03b7\u03b7\u03b7\u03b7\u03b6\u03b7\u03b6\u03b7\u03b7\u03b7"
+             "\u03b7\u03b6\u03b7\u03b6\u03b7\u03b6\u03b6\u03b6\u03b6\u03b7\u03b7\u03b6\u03b6\u03b6\u03b6"
+             "\u03b7\u03b6\u03b7\u03b7\u03b6\u03b6\u03b7\u03b7\u03b6\u03b6\u03b6\u03b7\u03b6\u03b7\u03b7"
+             "\u03b6\u03b6\u03b7\u03b7\u00bb")
     r = coords.build_result("x", text, block, text)
-    assert r.coordinate_source == "image + generated"
-    mol, xy = _xy(r.molblock)
-    gen = [i for i, s in enumerate(r.atom_sources) if s == "generated"]
-    d = np.hypot(*(xy[:, None, :] - xy[None, :, :]).transpose(2, 0, 1))
-    np.fill_diagonal(d, np.inf)
-    assert d[gen].min() > 0.3 * 1.5 * 0.9
-    assert 3 <= r.atom_sources.count("image") < mol.GetNumAtoms()
+    assert r.coordinate_source == "generated" and _clean_layout(r)
