@@ -86,6 +86,12 @@ It passed the check (16/16 images, step-0 logit diff 5.34e-05); zip SHA-256
 `3328be29ae095e247acb30df855233818b614c502aa45814ea68b51b5979513f`. It replaces the earlier
 stand-in default (OPEN 90, m7_open90_rv3 step 575000, with the 5 m7 rules), which is not released.
 
+The zips on Zenodo are the exported zips plus a `LICENSE` and a `README.md` in the model
+folder, added after the export; the model files are unchanged. So the uploaded zips have other
+SHA-256 values, and these are the values in `DECIMER/decimer.py`:
+`decimer_v3_onnx.zip` `a2f41d2c36d32ac319f400c92f7e4e4a13bf8293cd80f5f061acd68fd3d0a33f`,
+`decimer_v3_nc_onnx.zip` `7f34a652ddd0d241ec7377ad8bbc488a5fd9d662c734e5ab370a1dcc91267a57`.
+
 The non-commercial model (`model="v3-nc"`, folder `decimer_v3_nc_onnx`): the release weight mix
 W(0.25) = 0.75 x model 7 (m7_v2all_us_rv3 step 853000) + 0.25 x M7F (hdc8b_m7f_us step 50000).
 It has the architecture of model 7, so it uses model 7's run_config:

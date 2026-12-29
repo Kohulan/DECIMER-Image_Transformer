@@ -132,3 +132,9 @@ Results for the decimer 3.0 zips (16 check images each, torch 2.16.0+cpu, 4 thre
 |---|---|---|---|---|
 | `decimer_v3_torch.zip` (open twin 853k), 785,611,611 bytes | `14738d98cd7a826325de7b5970fd7c19aab90764a83acf607b1eaf7186077cbe` | 16/16 | 4.96e-05 | 16/16 |
 | `decimer_v3_nc_torch.zip` (W(0.25)), 785,348,196 bytes | `008f6dda5082d7ad6761755f7d16b945a2eff8ad5ef4a1aa4fb731403a279785` | 16/16 | 4.96e-05 | 16/16 |
+
+The zips on Zenodo are these zips plus a `LICENSE` and a `README.md` in the model folder,
+added after the conversion; the model files are unchanged. So the uploaded zips have other
+SHA-256 values, and these are the values in `DECIMER/decimer.py`:
+`decimer_v3_torch.zip` `21801872cb3950c23610b87d47879471e5ebef16dc2112e16e73a8130be1b4b4`,
+`decimer_v3_nc_torch.zip` `2d1400da14c9581a9d9fa4ea3698477e968b57177a5ec056c4c0eac3a55e2e23`.

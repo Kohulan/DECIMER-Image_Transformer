@@ -35,13 +35,13 @@ V2_MODEL_SPECS = {
     "DECIMER": runtime.ModelSpec(
         folder="decimer_v2_printed_onnx",
         url="https://zenodo.org/records/25454666/files/decimer_v2_printed_onnx.zip?download=1",
-        sha256="33169cc78f39976e8e57c044b0e5df429e502af95e6378adae49e673c6632534",
+        sha256="870869f82790fd94cb7d5949814042519092e76f8769d171736c3172b589c6c4",
         files=_V2_FILES,
     ),
     "DECIMER_HandDrawn": runtime.ModelSpec(
         folder="decimer_v2_hand_drawn_onnx",
         url="https://zenodo.org/records/25454666/files/decimer_v2_hand_drawn_onnx.zip?download=1",
-        sha256="845faa32179669d43161cf34e11fc2cd71e4c4aa01462d2cab34abc47394870c",
+        sha256="6d66df5fce344052671331c342d4749caa8e1f995c6a3eff2bdf3108b3d49790",
         files=_V2_FILES,
     ),
 }
@@ -54,7 +54,7 @@ _V3_FILES = ("encoder.onnx", "encoder.onnx.data", "step.onnx", "step.onnx.data",
 V3_MODEL_SPEC = runtime.ModelSpec(
     folder="decimer_v3_onnx",
     url="https://zenodo.org/records/25454666/files/decimer_v3_onnx.zip?download=1",
-    sha256="3328be29ae095e247acb30df855233818b614c502aa45814ea68b51b5979513f",
+    sha256="a2f41d2c36d32ac319f400c92f7e4e4a13bf8293cd80f5f061acd68fd3d0a33f",
     files=_V3_FILES,
 )
 # The optional DECIMER 3 model (model="v3-nc"): more accurate, but its training data
@@ -62,7 +62,7 @@ V3_MODEL_SPEC = runtime.ModelSpec(
 V3_NC_MODEL_SPEC = runtime.ModelSpec(
     folder="decimer_v3_nc_onnx",
     url="https://zenodo.org/records/25454991/files/decimer_v3_nc_onnx.zip?download=1",
-    sha256="8da1fc069a793c124afe8c77418b402896fc18080e7d4f37e8b8ce20e7db2cea",
+    sha256="7f34a652ddd0d241ec7377ad8bbc488a5fd9d662c734e5ab370a1dcc91267a57",
     files=_V3_FILES,
 )
 # The same two DECIMER 3 models for the optional PyTorch backend (backend="torch",
@@ -73,13 +73,13 @@ _V3_TORCH_FILES = ("model.safetensors", "decimer3.json")
 V3_TORCH_MODEL_SPEC = runtime.ModelSpec(
     folder="decimer_v3_torch",
     url="https://zenodo.org/records/25454666/files/decimer_v3_torch.zip?download=1",
-    sha256="14738d98cd7a826325de7b5970fd7c19aab90764a83acf607b1eaf7186077cbe",
+    sha256="21801872cb3950c23610b87d47879471e5ebef16dc2112e16e73a8130be1b4b4",
     files=_V3_TORCH_FILES,
 )
 V3_NC_TORCH_MODEL_SPEC = runtime.ModelSpec(
     folder="decimer_v3_nc_torch",
     url="https://zenodo.org/records/25454991/files/decimer_v3_nc_torch.zip?download=1",
-    sha256="008f6dda5082d7ad6761755f7d16b945a2eff8ad5ef4a1aa4fb731403a279785",
+    sha256="2d1400da14c9581a9d9fa4ea3698477e968b57177a5ec056c4c0eac3a55e2e23",
     files=_V3_TORCH_FILES,
 )
 # hand_drawn=True uses DECIMER 3 only if it beats the DECIMER 2 hand-drawn model on

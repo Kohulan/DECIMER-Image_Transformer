@@ -127,9 +127,9 @@ the MOL block.
 
 | `model=` | Model | Training data | Licence of the model weights |
 |---|---|---|---|
-| `"auto"`, `"v3"` | DECIMER 3 (default) | openly licensed data only | open (see the Zenodo record) |
+| `"auto"`, `"v3"` | DECIMER 3 (default) | openly licensed data only | MIT |
 | `"v3-nc"` | DECIMER 3, non-commercial | also includes MolParser-7M | non-commercial, CC BY-NC-SA 4.0 |
-| `"v2"` | DECIMER 2 | as in decimer 2.x | open (see the Zenodo record) |
+| `"v2"` | DECIMER 2 | as in decimer 2.x | CC BY 4.0 |
 
 The default model was trained on openly licensed data only: ChEMBL and PubChem molecules drawn by our
 rendering pipeline in many styles (including ChemDraw-like, handwriting-font, abbreviated and R-group drawings),
