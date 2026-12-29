@@ -12,10 +12,10 @@ DECIMER.decimer module
    :undoc-members:
    :show-inheritance:
 
-DECIMER.config module
+DECIMER.result module
 ----------------------
 
-.. automodule:: DECIMER.config
+.. automodule:: DECIMER.result
    :members:
    :undoc-members:
    :show-inheritance:

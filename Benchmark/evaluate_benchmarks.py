@@ -28,6 +28,7 @@ def compare_molecules_inchi_match(
             # Generate mol objects
             input_mol = Chem.MolFromSmiles(smiles)
             if input_mol:
+                reference_mol_suppl = []
                 for format in [".mol", ".sdf", ".MOL"]:
                     if os.path.exists(
                         os.path.join(reference_directory, ID[:-4] + format)
@@ -36,6 +37,9 @@ def compare_molecules_inchi_match(
                             os.path.join(reference_directory, ID[:-4] + format)
                         )
 
+                if not reference_mol_suppl:
+                    print("No reference file found for {}".format(ID))
+                    continue
                 # Generate Inchi
                 input_inchi = Chem.inchi.MolToInchi(
                     input_mol
@@ -64,13 +68,16 @@ def compare_molecules_inchi_match(
             perfect_match_count, len(lines), perfect_match_count / len(lines) * 100
         )
     )
-    print("Average Tanimoto: {}".format(sum(tanimoto_list) / len(tanimoto_list)))
+    if tanimoto_list:
+        print("Average Tanimoto: {}".format(sum(tanimoto_list) / len(tanimoto_list)))
+    else:
+        print("Average Tanimoto: no valid predictions with a reference")
     tanimoto_one_count = len(
         [tanimoto for tanimoto in tanimoto_list if tanimoto == 1.0]
     )
     print(
         "Tanimoto 1.0 count: {} out of {} ({}%)".format(
-            tanimoto_one_count, len(lines), tanimoto_one_count / len(lines)
+            tanimoto_one_count, len(lines), tanimoto_one_count / len(lines) * 100
         )
     )
 
@@ -82,9 +89,8 @@ def main():
                 sys.argv[0]
             )
         )
-    if len(sys.argv) == 3:
-        compare_molecules_inchi_match(sys.argv[1], sys.argv[2])
-    sys.exit(1)
+        sys.exit(1)
+    compare_molecules_inchi_match(sys.argv[1], sys.argv[2])
 
 
 if __name__ == "__main__":

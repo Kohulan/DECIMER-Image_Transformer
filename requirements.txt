@@ -1,6 +1,6 @@
-efficientnet
-opencv-python
+numpy>=1.24
+onnxruntime>=1.17
+pillow
 pillow-heif
-pre-commit
 pystow
-tensorflow>=2.8.0,<=2.15.1
+rdkit

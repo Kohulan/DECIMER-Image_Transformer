@@ -1,13 +1,12 @@
-efficientnet
 furo
 nbsphinx
 numpy>=1.19
-opencv-python
+onnxruntime>=1.17
+pillow
 pillow_heif
 pre-commit
 pystow
-pyyaml
+rdkit
 sphinx-autodoc-typehints
 sphinx_material
 sphinx_rtd_theme
-tensorflow>=2.6.3

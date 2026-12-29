@@ -1,13 +1,31 @@
 import io
-import cv2
-import efficientnet.tfkeras as efn
-import tensorflow as tf
 import numpy as np
 
 from PIL import Image
 from PIL import ImageEnhance
+from PIL import UnidentifiedImageError
 from pillow_heif import register_heif_opener
 from typing import Union
+
+from DECIMER._resize import gaussian_resize
+
+
+# ImageNet mean and standard deviation of the RGB channels. The models were trained
+# with images normalized by efficientnet.tfkeras.preprocess_input (mode "torch").
+# _normalize_image() repeats those float32 steps in numpy with the same results.
+_IMAGENET_NEGATIVE_MEAN = (-np.array([0.485, 0.456, 0.406])).astype(np.float32)
+_IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+
+
+def _normalize_image(image: np.ndarray) -> np.ndarray:
+    """Scale an RGB image array (values 0-255) to 0-1, then normalize each channel
+    with the ImageNet mean and standard deviation. All steps are float32.
+
+    Gives the same values as efficientnet.tfkeras.preprocess_input.
+    """
+    image = np.asarray(image, dtype=np.float32) / np.float32(255.0)
+    image = image + _IMAGENET_NEGATIVE_MEAN
+    return image / _IMAGENET_STD
 
 
 def resize_byratio(image):
@@ -123,12 +141,8 @@ def remove_transparent(image: Union[str, np.ndarray]) -> Image.Image:
         """
         try:
             png = Image.open(image_path).convert("RGBA")
-        except Exception as e:
-            if type(e).__name__ == "UnidentifiedImageError":
-                png = HEIF_to_pillow(image_path)
-            else:
-                print(e)
-                raise Exception
+        except UnidentifiedImageError:
+            png = HEIF_to_pillow(image_path)
         return process_image(png)
 
     def handle_numpy_array(array: np.ndarray) -> Image.Image:
@@ -151,6 +165,24 @@ def remove_transparent(image: Union[str, np.ndarray]) -> Image.Image:
     return handle_image_path(image_path=image)
 
 
+def _bgr_to_grey(im_np: np.ndarray) -> np.ndarray:
+    """cv2.cvtColor(im_np, cv2.COLOR_BGR2GRAY) in numpy, for uint8 images with 3 or 4
+    channels: the same 15-bit fixed-point weights and rounding, so the output is
+    byte-identical (checked on all 2**24 colours against OpenCV 5.1.0). As in
+    decimer 2.x, channel 0 counts as blue and a 4th channel is ignored."""
+    # In-place uint32 steps: fewer full-size temporary arrays than one expression.
+    grey = im_np[..., 0].astype(np.uint32)
+    grey *= 3735
+    tmp = im_np[..., 1].astype(np.uint32)
+    tmp *= 19235
+    grey += tmp
+    np.multiply(im_np[..., 2], np.uint32(9798), out=tmp, dtype=np.uint32)
+    grey += tmp
+    grey += 16384
+    grey >>= 15
+    return grey.astype(np.uint8)
+
+
 def get_bnw_image(image):
     """
     converts images to black and white
@@ -159,8 +191,7 @@ def get_bnw_image(image):
     """
 
     im_np = np.asarray(image)
-    grayscale = cv2.cvtColor(im_np, cv2.COLOR_BGR2GRAY)
-    # (thresh, im_bw) = cv2.threshold(grayscale, 128, 255, cv2.THRESH_BINARY | cv2.THRESH_OTSU)
+    grayscale = _bgr_to_grey(im_np)
     im_pil = Image.fromarray(grayscale)
     enhancer = ImageEnhance.Contrast(im_pil)
     im_output = enhancer.enhance(1.8)
@@ -227,17 +258,35 @@ def decode_image(image_path: Union[str, np.ndarray]):
         image_path (Union[str, np.ndarray]): path of input image or numpy array representing the image.
 
     Returns:
-        Processed image
+        np.ndarray: float32 array of shape (512, 512, 3), the model input.
     """
-    img = remove_transparent(image_path)
+    return _to_model_input(_prepare(image_path))
+
+
+def _prepare(image: Union[str, np.ndarray]) -> Image.Image:
+    """The DECIMER 2 Pillow steps, before the resize. DECIMER 3 (hybrid rule C)
+    uses the same steps, so keep both on this one function."""
+    img = remove_transparent(image)
     img = increase_contrast(img)
     img = get_bnw_image(img)
     img = get_resize(img)
     img = delete_empty_borders(img)
     img = central_square_image(img)
-    img = increase_brightness(img)
-    img = PIL_im_to_BytesIO(img)
-    img = tf.image.decode_png(img.getvalue(), channels=3)
-    img = tf.image.resize(img, (512, 512), method="gaussian", antialias=True)
-    img = efn.preprocess_input(img)
-    return img
+    return increase_brightness(img)
+
+
+def _resize_512(image: Image.Image) -> np.ndarray:
+    """Resize the prepared Pillow image to float32 (512, 512, 3) with a Gaussian
+    kernel (antialiased), as tf.image.decode_png(channels=3) followed by
+    tf.image.resize(method="gaussian", antialias=True) in decimer 2.x."""
+    if image.mode == "L":
+        # A grayscale image becomes 3 identical channels, so resize it once.
+        gray = gaussian_resize(np.asarray(image), (512, 512))
+        return np.repeat(gray[..., None], 3, axis=-1)
+    return gaussian_resize(np.asarray(image.convert("RGB")), (512, 512))
+
+
+def _to_model_input(image: Image.Image) -> np.ndarray:
+    """Convert the prepared Pillow image to the model input: float32 (512, 512, 3),
+    resized and normalized, with the same values as the TensorFlow steps of 2.x."""
+    return _normalize_image(_resize_512(image))

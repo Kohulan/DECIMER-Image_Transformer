@@ -5,9 +5,10 @@ from typing import Tuple
 
 import tensorflow as tf
 
-import DECIMER.config as config
-import DECIMER.Efficient_Net_encoder as Efficient_Net_encoder
-import DECIMER.Transformer_decoder as Transformer_decoder
+import decimer_v2_model.config as config
+import decimer_v2_model.Efficient_Net_encoder as Efficient_Net_encoder
+import decimer_v2_model.Transformer_decoder as Transformer_decoder
+import DECIMER.utils as utils
 
 print(tf.__version__)
 

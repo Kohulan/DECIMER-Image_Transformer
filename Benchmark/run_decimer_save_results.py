@@ -12,9 +12,10 @@ def main():
     save_ID = sys.argv[2]
 
     # Don't start from beginning if a benchmark run aborted for some reason
-    with open("{}.txt".format(save_ID), "a+") as output:
-        lines = output.readlines()
-        already_processed = list([line.split("\t")[0] for line in lines])
+    already_processed = []
+    if os.path.exists("{}.txt".format(save_ID)):
+        with open("{}.txt".format(save_ID), "r") as output:
+            already_processed = [line.split("\t")[0] for line in output]
 
     for im in os.listdir(im_path):
         if im not in already_processed:

@@ -4,15 +4,18 @@ import sys
 import time
 from datetime import datetime
 
-import config
-import Efficient_Net_encoder
-import efficientnet.tfkeras as efn
 import matplotlib as mpl
 import matplotlib.pyplot as plt
 import tensorflow as tf
-import Transformer_decoder
+
+import decimer_v2_model.config as config
+import decimer_v2_model.Efficient_Net_encoder as Efficient_Net_encoder
+import decimer_v2_model.Transformer_decoder as Transformer_decoder
 
 mpl.use("Agg")
+
+IMAGENET_MEAN = tf.constant([0.485, 0.456, 0.406], dtype=tf.float32)
+IMAGENET_STD = tf.constant([0.229, 0.224, 0.225], dtype=tf.float32)
 
 # Set TPUs
 
@@ -87,11 +90,13 @@ def decode_image(image_data):
     """
     try:
         img = tf.image.decode_png(image_data, channels=3)
-    except InvalidArgumentError as e:
+    except tf.errors.InvalidArgumentError as e:
         print(e)
         pass
     img = tf.image.resize(img, (299, 299))
-    img = efn.preprocess_input(img)
+    # Same as efficientnet.tfkeras.preprocess_input (ImageNet mean/std, "torch" mode).
+    # TensorFlow ops, not numpy: this runs inside tf.data.map, on symbolic tensors.
+    img = (img / 255.0 - IMAGENET_MEAN) / IMAGENET_STD
     # img = tf.expand_dims(img, 0)
     # print(img)
     return img

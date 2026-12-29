@@ -1,11 +1,17 @@
+from pathlib import Path
+
 import pytest
 
 from DECIMER import predict_SMILES
 
+# These tests use the real models (downloaded on first use).
+pytestmark = pytest.mark.model
+CAFFEINE = str(Path(__file__).resolve().parent / "caffeine.png")
+
 
 @pytest.mark.filterwarnings("ignore::DeprecationWarning")
 def test_imagetosmiles():
-    img_path = "tests/caffeine.png"
+    img_path = CAFFEINE
     expected_result = "CN1C=NC2=C1C(=O)N(C)C(=O)N2C"
     actual_result = predict_SMILES(img_path)
     assert expected_result == actual_result
@@ -13,7 +19,7 @@ def test_imagetosmiles():
 
 @pytest.mark.filterwarnings("ignore::DeprecationWarning")
 def test_imagetosmilesWithConfidence():
-    img_path = "tests/caffeine.png"
+    img_path = CAFFEINE
     actual_result = predict_SMILES(img_path, confidence=True)
 
     for element, confidence in actual_result[1]:
@@ -24,7 +30,17 @@ def test_imagetosmilesWithConfidence():
 
 @pytest.mark.filterwarnings("ignore::DeprecationWarning")
 def test_imagetosmileshanddrawn():
-    img_path = "tests/caffeine.png"
+    img_path = CAFFEINE
     expected_result = "CN1C=NC2=C1C(=O)N(C)C(=O)N2C"
     actual_result = predict_SMILES(img_path, hand_drawn=True)
     assert expected_result == actual_result
+
+
+def test_imagetosmiles_v3_nc():
+    assert predict_SMILES(CAFFEINE, model="v3-nc") == "CN1C=NC2=C1C(=O)N(C)C(=O)N2C"
+
+
+def test_imagetosmileshanddrawn_v2():
+    """The DECIMER 2 hand-drawn model stays reachable (and its zip is downloaded)."""
+    expected_result = "CN1C=NC2=C1C(=O)N(C)C(=O)N2C"
+    assert predict_SMILES(CAFFEINE, hand_drawn=True, model="v2") == expected_result
