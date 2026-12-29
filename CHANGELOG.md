@@ -1,5 +1,66 @@
 # Changelog
 
+## [3.0.0](https://github.com/Kohulan/DECIMER-Image_Transformer/compare/v2.8.1...v3.0.0) (2026-12-29)
+
+
+### ⚠ BREAKING CHANGES
+
+* TensorFlow is no longer installed or used, and Python 3.11 or newer is required. The TensorFlow model definitions (DECIMER.config, DECIMER.Efficient_Net_encoder, DECIMER.Transformer_decoder, DECIMER.efficientnetv2) moved to training/decimer_v2_model and are not in the wheel. Importing DECIMER no longer sets CUDA_VISIBLE_DEVICES or TF_CPP_MIN_LOG_LEVEL. pre_process.decode_image() returns a numpy array.
+
+### Features
+
+* add the DECIMER 3 ONNX export tool (training/export_v3) ([c90de32](https://github.com/Kohulan/DECIMER-Image_Transformer/commit/c90de3271c3caa894b7f4c4b3863325ec8442098))
+* add the DECIMER 3 preprocessing and post-processing rules ([9081b87](https://github.com/Kohulan/DECIMER-Image_Transformer/commit/9081b877178c629e9d43f4b651a6bfce7dae787f))
+* add the model download and ONNX Runtime session layer ([9de9f57](https://github.com/Kohulan/DECIMER-Image_Transformer/commit/9de9f57bb364747fd8b38004840050ea88591d90))
+* add the optional non-commercial DECIMER 3 model (model="v3-nc") ([1df8a5f](https://github.com/Kohulan/DECIMER-Image_Transformer/commit/1df8a5f412372c753d03f079866a5c6378027124))
+* add the predict_SMILES options to the decimer command ([03f7280](https://github.com/Kohulan/DECIMER-Image_Transformer/commit/03f7280439bd309663c982ba95eabda43c456c05))
+* backend="torch" runs DECIMER 3 on an NVIDIA GPU when PyTorch finds one ([a6ebe75](https://github.com/Kohulan/DECIMER-Image_Transformer/commit/a6ebe75dc8de30000d025fca1795f1c4237b053b))
+* DECIMER 3 network and V3TorchModel for an optional PyTorch backend ([2659528](https://github.com/Kohulan/DECIMER-Image_Transformer/commit/2659528ff6f0fd0d4cc980299d3e96de874e3a55))
+* decode_with_block, the greedy decode with the forced coordinate block ([7ac74dd](https://github.com/Kohulan/DECIMER-Image_Transformer/commit/7ac74dd62943cc3765fdedda1a0db23fa6539949))
+* make DECIMER 3 the default model of predict_SMILES ([4ccd84b](https://github.com/Kohulan/DECIMER-Image_Transformer/commit/4ccd84bec525b976da27b40af6389bc9c4150b6a))
+* predict_SMILES(..., backend="torch") runs DECIMER 3 on PyTorch ([1183500](https://github.com/Kohulan/DECIMER-Image_Transformer/commit/1183500ad5d6e22c211371a61c41e61b3cde91b1))
+* predict_SMILES(..., coordinates=True) returns 2D atom coordinates ([5f253a7](https://github.com/Kohulan/DECIMER-Image_Transformer/commit/5f253a7d0781fd9a864ab0c5ca79357ee333a3b6))
+* remove the OpenCV dependency ([0a7b8d3](https://github.com/Kohulan/DECIMER-Image_Transformer/commit/0a7b8d3d1556ef457973f0389860021ee25b4076))
+* run the v2 models on ONNX Runtime, without TensorFlow ([d3687f2](https://github.com/Kohulan/DECIMER-Image_Transformer/commit/d3687f2ee22e103ded2e837cf402a93ab7749b8a))
+* ship the default DECIMER 3 model with the m7fix rules ([3bac63b](https://github.com/Kohulan/DECIMER-Image_Transformer/commit/3bac63b4d7fb28a603b68e63116bcd3eb2285b3f))
+* the default DECIMER 3 model is now DECIMER v3 open (twin 853k) ([ecb009b](https://github.com/Kohulan/DECIMER-Image_Transformer/commit/ecb009b9d8afeaeeda2cc823f9b7d889acf91522))
+* training/export_torch converts a DECIMER 3 checkpoint for the PyTorch backend ([5a257e8](https://github.com/Kohulan/DECIMER-Image_Transformer/commit/5a257e862fb55519706dc337214bce2876f4a7ab))
+* use DECIMER 3 for hand_drawn=True ([b88a6ab](https://github.com/Kohulan/DECIMER-Image_Transformer/commit/b88a6ab30258b8457108c247c9555d1da708d780))
+* v3-nc is the final non-commercial model W(0.25) ([d431ed5](https://github.com/Kohulan/DECIMER-Image_Transformer/commit/d431ed53ebeb784a244c010e92013f65378b3b99))
+* warn when a prediction is cut off at the maximum output length ([c7cdbc9](https://github.com/Kohulan/DECIMER-Image_Transformer/commit/c7cdbc97b0c8ec698ace4e717d4145161264c51e))
+
+
+### Bug Fixes
+
+* do not start the TensorFlow runtime when DECIMER is imported ([76a598a](https://github.com/Kohulan/DECIMER-Image_Transformer/commit/76a598ae0d41d791033084828667a2407fd467ca))
+* download the model again when the zip file is incomplete ([8606c74](https://github.com/Kohulan/DECIMER-Image_Transformer/commit/8606c74089fe3db0c0802d3501aa8bae3dac61f4))
+* import DECIMER.config on Keras 3 (TensorFlow &gt;= 2.16) ([4be8795](https://github.com/Kohulan/DECIMER-Image_Transformer/commit/4be87954ad578c19ee14c80bfd2370dc84a3e377))
+* keep user environment variables, fix star import and image errors ([e91f37a](https://github.com/Kohulan/DECIMER-Image_Transformer/commit/e91f37abed7dd650b4b4a9072eef66e5fd8189e6))
+* keep working models on a failed download, check rules, guard the release ([8897592](https://github.com/Kohulan/DECIMER-Image_Transformer/commit/8897592124e5e816a0eb2a417d569943b349e5fe))
+* lay out again when RDKit puts a generated atom on top of another atom ([abbb5af](https://github.com/Kohulan/DECIMER-Image_Transformer/commit/abbb5afff9c5f80e3e468e44fa654d55d3fc459e))
+* the layout retry also reacts to crossing bonds; RDKit's layout if it stays unclean ([6b1c620](https://github.com/Kohulan/DECIMER-Image_Transformer/commit/6b1c62015b9acf21557ece80618282282542c9d5))
+
+
+### Performance Improvements
+
+* vectorize the Gaussian resize weights ([9422075](https://github.com/Kohulan/DECIMER-Image_Transformer/commit/9422075fd694224791d343eadbbc77863837f91a))
+
+
+### Documentation
+
+* animated DECIMER title logo as the README main image ([e141d0d](https://github.com/Kohulan/DECIMER-Image_Transformer/commit/e141d0dd46d07f19260e1a4dddcdfbd3fbe28375))
+* DECIMER 3 README with the how-it-works figure and the backends ([9db6dfc](https://github.com/Kohulan/DECIMER-Image_Transformer/commit/9db6dfc664fdc379f7e70ec922fb9ecfb2c48133))
+* DecimerResult in the API docs ([26c0bfc](https://github.com/Kohulan/DECIMER-Image_Transformer/commit/26c0bfc038e6b805b3e23fafead03fdac061fee6))
+* describe decimer 3.0 usage, options and the upgrade from 2.x ([7b35bf2](https://github.com/Kohulan/DECIMER-Image_Transformer/commit/7b35bf232381d021103dbb6ffe0863599db107cb))
+* mention backend="tf" in the package docstring ([4b8bb6a](https://github.com/Kohulan/DECIMER-Image_Transformer/commit/4b8bb6a94e1ed1d24829093469ab0c5a30e64b1c))
+* quote the package hand-drawn score (75.1 %) for DECIMER 3 ([4e8ea5a](https://github.com/Kohulan/DECIMER-Image_Transformer/commit/4e8ea5abf66932ffbd5c40aeae8b083d5474e63b))
+* README section on coordinates=True ([e17dee1](https://github.com/Kohulan/DECIMER-Image_Transformer/commit/e17dee1f8aaeac5dcb023a503c83c94d4e4d84f1))
+
+
+### Miscellaneous Chores
+
+* set the version to 3.0.0 ([174b9dc](https://github.com/Kohulan/DECIMER-Image_Transformer/commit/174b9dcf517e7f3b632efefd3f0eeaebd8e839f0))
+
 ## [2.8.1](https://github.com/Kohulan/DECIMER-Image_Transformer/compare/v2.7.3...v2.8.1) (2026-10-25)
 
 
