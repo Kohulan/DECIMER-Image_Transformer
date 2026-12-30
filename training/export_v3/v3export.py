@@ -1,25 +1,32 @@
-"""Building blocks for exporting a DECIMER 3 (decimer3_jax) checkpoint to the ONNX files of DECIMER/v3/model.py.
+"""Building blocks shared by the DECIMER 3 (decimer3_jax) checkpoint exporters: training/export_v3/export_onnx.py
+(the ONNX files of DECIMER/v3/model.py) and training/export_torch/convert.py (the PyTorch folder of
+DECIMER/v3/torch_model.py).
 
 Needs the DECIMER_V3 source tree on PYTHONPATH (it provides decimer3_jax: config presets, the flax model, coordtext)
-and jax, flax, orbax-checkpoint, jax2onnx, onnx, onnxruntime. Nothing here imports tensorflow: the check images are
-read from tfrecords with a small protobuf reader and decoded with Pillow.
+and jax, flax, orbax-checkpoint (+ jax2onnx, onnx, onnxruntime for the ONNX export). Nothing here imports
+tensorflow: the check images are read from tfrecords with a small protobuf reader and decoded with Pillow.
 
 Contents:
 - make_cfg: the training config = preset + every field of the run's run_config.json
-- restore_params / load_params_npz: the model params (float32) from an orbax checkpoint step or a .npz
+- restore_params / load_params_npz / load_model: the model params (float32) from an orbax checkpoint step or a .npz
+- build_config: the decimer3.json of a model folder (token list, special ids, post-processing rules)
 - accurate_norms: export-time GroupNorm / LayerNorm (mandatory, see its docstring)
 - make_fast_fns / fast_cache_shapes: the encoder and "fast layout" decoder-step functions that are exported
 - jax_greedy: the JAX reference greedy decode (train.greedy_decode step body)
-- tfrecord_inputs / image_inputs: model inputs for the parity check
+- tfrecord_inputs / image_inputs / check_inputs: model inputs for the parity check
+- add_source_args / add_config_args / add_check_args: the command-line options both exporters share
+- output_paths / run_check / write_zip / sha256 / versions / finish: the steps both exporters share
 """
 from __future__ import annotations
 
+import hashlib
 import io
 import json
-import os
 import struct
 import sys
+import time
 import types
+import zipfile
 from pathlib import Path
 
 import numpy as np
@@ -27,6 +34,7 @@ import numpy as np
 sys.dont_write_bytecode = True   # DECIMER_V3 is read-only: never write __pycache__ into it
 
 PRESET = "hybrid_m_attn_m7_scratch"
+ZIP_DATE = (2026, 1, 1, 0, 0, 0)   # fixed date of every zip entry: the zip bytes depend only on the files
 
 
 # ------------------------------------------------------------------------------------------------ config / params
@@ -406,3 +414,225 @@ def image_inputs(folder: str, n: int):
     exts = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".gif", ".webp"}
     files = sorted(p for p in Path(folder).iterdir() if p.suffix.lower() in exts)[:n]
     return [(p.name, prep.to_model_input(prep.trim_image(str(p)))[None]) for p in files]
+
+
+def check_inputs(args, size: int):
+    """The --check-n check inputs from --check-tfrecord or --check-images; fails if there are fewer."""
+    if args.check_tfrecord:
+        inputs = tfrecord_inputs(args.check_tfrecord, args.check_n, size)
+    else:
+        inputs = image_inputs(args.check_images, args.check_n)
+    if len(inputs) < args.check_n:
+        raise ValueError(f"only {len(inputs)} check images found, --check-n is {args.check_n}")
+    return inputs
+
+
+# ------------------------------------------------------------------------------------------------ decimer3.json
+def _rule_list(text: str) -> list:
+    return [r.strip() for r in text.split(",") if r.strip()]
+
+
+def m7_rules_entry(args) -> dict:
+    """{"m7_rules": [...]} if the m7 rules are used, else {}. The names must be rules of
+    DECIMER.v3.postfix_m7, given in its ORDER."""
+    postprocess = _rule_list(args.postprocess)
+    names = _rule_list(args.m7_rules)
+    if "m7" not in postprocess:
+        if names:
+            raise SystemExit("--m7-rules needs m7 in --postprocess")
+        return {}
+    from DECIMER.v3.postfix_m7 import ORDER
+    if not names:
+        raise SystemExit("m7 in --postprocess needs --m7-rules (for example R1a,R1b,R1c,R2,R3)")
+    unknown = [n for n in names if n not in ORDER]
+    if unknown or names != [n for n in ORDER if n in names]:
+        raise SystemExit(f"--m7-rules must name rules of {ORDER} in that order, not {names}")
+    return {"m7_rules": names}
+
+
+def build_config(args, cfg, vocab_path: Path) -> dict:
+    """The decimer3.json of a model folder, from the vocabulary, the run config and the --postprocess,
+    --postprocess-note, --m7-rules, --model-note and --checkpoint-label options."""
+    from decimer3_jax import coordtext
+    base = json.loads(vocab_path.read_text())["tokens"]
+    clash = [t for t in coordtext.TOKENS if t in base]
+    if clash:
+        raise ValueError(f"coordinate-block tokens already in the vocabulary: {clash}")
+    tokens = list(base) + list(coordtext.TOKENS)              # = decimer3_jax data.load_vocab (coord_tokens=True)
+    if not cfg.data.coord_tokens:
+        raise ValueError("run without data.coord_tokens: this exporter assumes the coordinate-block tokens")
+    if len(tokens) != cfg.model.vocab_size:
+        raise ValueError(f"{len(base)} vocab + {len(coordtext.TOKENS)} block tokens = {len(tokens)}, "
+                         f"but run_config model.vocab_size = {cfg.model.vocab_size}")
+    label = args.checkpoint_label or (f"{Path(args.checkpoint).resolve().parent.name} step "
+                                      f"{Path(args.checkpoint).resolve().name}" if args.checkpoint
+                                      else Path(args.params).name)
+    return {
+        "model": args.model_note or f"DECIMER 3, checkpoint {label}",
+        "source": f"{vocab_path.name} (ids 0-{len(base) - 1}) + decimer3_jax.coordtext.TOKENS "
+                  f"(ids {len(base)}-{len(tokens) - 1}), as data.load_vocab with data.coord_tokens=True; "
+                  f"checkpoint {label}",
+        "mg4_sha256": sha256(vocab_path),
+        "tokens": tokens,
+        "pad_id": tokens.index("<pad>"),
+        "start_id": tokens.index("<start>"),
+        "end_id": tokens.index("<end>"),
+        "coord_block_first_id": len(base),                     # = train.coord_base
+        "max_decode_steps": int(cfg.data.seq_len),             # evaluate.py: greedy_decode(max_steps=seq_len)
+        "image_size": int(cfg.model.encoder.image_size),
+        "postprocess": _rule_list(args.postprocess),
+        "postprocess_note": args.postprocess_note,
+        **m7_rules_entry(args),
+    }
+
+
+# ------------------------------------------------------------------------------------------------ command line
+def add_source_args(ap, default_name: str) -> None:
+    """The checkpoint, run config, vocabulary and output options."""
+    src = ap.add_mutually_exclusive_group(required=True)
+    src.add_argument("--checkpoint", help="orbax checkpoint step folder (e.g. …/853000)")
+    src.add_argument("--params", help="params .npz (flattened 'a/b/c' keys) instead of a checkpoint")
+    ap.add_argument("--run-config", required=True, help="run_config.json of the training run")
+    ap.add_argument("--vocab", required=True, help="the run's base vocabulary JSON (mg4: {'tokens': [...]})")
+    ap.add_argument("--out", required=True, help="output directory")
+    ap.add_argument("--name", default=default_name, help="model folder / zip name")
+    ap.add_argument("--preset", default=PRESET, help="decimer3_jax config preset of the run")
+
+
+def add_config_args(ap) -> None:
+    """The decimer3.json options (see build_config)."""
+    ap.add_argument("--postprocess", default="hybrid_c,p2", help="post-processing rules for decimer3.json")
+    ap.add_argument("--postprocess-note", default="", help="note on the post-processing rules")
+    ap.add_argument("--m7-rules", default="",
+                    help="with m7 in --postprocess: the m7 rules to apply, comma list in "
+                         "DECIMER.v3.postfix_m7.ORDER order (required with m7)")
+    ap.add_argument("--model-note", default="", help="the 'model' text of decimer3.json")
+    ap.add_argument("--checkpoint-label", default="",
+                    help="checkpoint name in the 'source' text (default: derived from --checkpoint / --params)")
+
+
+def add_check_args(ap, backend: str) -> None:
+    """The parity check options; backend names the exported model in the help texts ("ONNX", "torch")."""
+    chk = ap.add_mutually_exclusive_group(required=True)
+    chk.add_argument("--check-tfrecord", help="folder of benchmark *.tfrecord files (decimer3_jax image records)")
+    chk.add_argument("--check-images", help="folder of image files (package preprocessing: trim_image)")
+    ap.add_argument("--check-n", type=int, default=16, help="number of check images")
+    ap.add_argument("--max-logit-diff", type=float, default=1e-2,
+                    help=f"fail if the step-0 logits of {backend} and JAX differ by more than this")
+
+
+# ------------------------------------------------------------------------------------------------ export steps
+def output_paths(args, files) -> tuple:
+    """(out, folder) for --out / --name, with the folder created and every earlier output of the same name
+    deleted: the model files, the zip, its .sha256, the summary and any .check_failed.json (jax2onnx APPENDS to an
+    existing .data file, so an export always starts from empty files)."""
+    out = Path(args.out)
+    folder = out / args.name
+    folder.mkdir(parents=True, exist_ok=True)
+    stale = [folder / f for f in files]
+    stale += [out / f"{args.name}{s}" for s in (".zip", ".zip.sha256", ".json", ".check_failed.json")]
+    for path in stale:
+        if path.exists():
+            path.unlink()
+    return out, folder
+
+
+def load_model(args, cfg):
+    """(flax model, float32 params, parameter count) for --checkpoint or --params, checked against cfg."""
+    from decimer3_jax.models import Decimer3
+    model = Decimer3(cfg.model)
+    params = restore_params(args.checkpoint) if args.checkpoint else load_params_npz(args.params)
+    n_params = check_params(cfg, model, params)
+    print(f"params: {n_params / 1e6:.2f} M, all float32, shapes match the run_config model", flush=True)
+    return model, params, n_params
+
+
+def run_check(args, cfg, model, params, config: dict, backend: str, decode, step0_logits, extra=None) -> dict:
+    """The exported model (decode(x) -> token ids, step0_logits(x) -> step-0 logits) vs the JAX float32 greedy
+    decode on every check image. It passes when every image gets the same token ids and the step-0 logits differ
+    by at most --max-logit-diff. extra(x, ids, row), if given, adds fields to the row and returns a text for the
+    progress line."""
+    inputs = check_inputs(args, cfg.model.encoder.image_size)
+    ref = jax_greedy(model, params, config["max_decode_steps"], config["start_id"], config["end_id"],
+                     len(config["tokens"]))
+    v = len(config["tokens"])
+    rows, n_same, worst = [], 0, 0.0
+    for name, x in inputs:
+        j_ids, j_l0 = ref(x)
+        j_ids = trim_ids(np.asarray(j_ids), config["end_id"])
+        t = time.time()
+        ids = decode(x)
+        seconds = time.time() - t
+        diff = float(np.abs(step0_logits(x)[:v] - np.asarray(j_l0)[:v]).max())
+        same = bool(np.array_equal(j_ids, ids))
+        n_same += same
+        worst = max(worst, diff)
+        row = {"image": name, "same_ids": same, "tokens": int(len(ids)), "step0_max_abs_logit_diff": diff,
+               f"{backend.lower()}_decode_s": round(seconds, 2)}
+        if not same:
+            k = min(len(j_ids), len(ids))
+            d = np.nonzero(j_ids[:k] != ids[:k])[0]
+            row["first_diff_step"] = int(d[0]) if len(d) else k
+        note = extra(x, ids, row) if extra else ""
+        rows.append(row)
+        print(f"check {name}: same ids {same} ({len(ids)} tokens, {seconds:.1f} s), step-0 max |logit diff| "
+              f"{diff:.2e}{note}", flush=True)
+    return {"passed": n_same == len(inputs) and worst <= args.max_logit_diff, "images": len(inputs),
+            "same_ids": n_same, "max_step0_logit_diff": worst, "max_logit_diff_allowed": args.max_logit_diff,
+            "input": f"tfrecord {args.check_tfrecord}" if args.check_tfrecord else f"images {args.check_images}",
+            "rows": rows}
+
+
+def sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for block in iter(lambda: fh.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def write_zip(out: Path, folder: Path, files) -> Path:
+    """out/<folder name>.zip with folder/<file> for each of files, in that order, with ZIP_DATE and mode 0644."""
+    zip_path = out / f"{folder.name}.zip"
+    if zip_path.exists():
+        zip_path.unlink()
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as archive:
+        for file in files:
+            info = zipfile.ZipInfo(f"{folder.name}/{file}", date_time=ZIP_DATE)
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o100644 << 16   # regular file, rw-r--r--
+            with open(folder / file, "rb") as src, archive.open(info, "w", force_zip64=True) as dst:
+                for block in iter(lambda: src.read(1 << 20), b""):
+                    dst.write(block)
+    return zip_path
+
+
+def versions(packages) -> dict:
+    """{package: installed version or None}."""
+    import importlib.metadata as md
+    out = {}
+    for pkg in packages:
+        try:
+            out[pkg] = md.version(pkg)
+        except md.PackageNotFoundError:
+            out[pkg] = None
+    return out
+
+
+def finish(args, out: Path, folder: Path, files, summary: dict) -> int:
+    """After the check: on a failure out/<name>.check_failed.json and exit code 1, no zip; on a pass the zip, its
+    .sha256 and the summary out/<name>.json, exit code 0."""
+    result = summary["check"]
+    if not result["passed"]:
+        (out / f"{args.name}.check_failed.json").write_text(json.dumps(summary, indent=1) + "\n")
+        print(f"CHECK FAILED: {result['same_ids']}/{result['images']} images with the same ids, step-0 logit diff "
+              f"{result['max_step0_logit_diff']:.2e}; no zip written", flush=True)
+        return 1
+    zip_path = write_zip(out, folder, files)
+    digest = sha256(zip_path)
+    (out / f"{zip_path.name}.sha256").write_text(f"{digest}  {zip_path.name}\n")
+    summary.update(zip=zip_path.name, zip_bytes=zip_path.stat().st_size, sha256=digest)
+    (out / f"{args.name}.json").write_text(json.dumps(summary, indent=1) + "\n")
+    print(f"CHECK PASSED: {result['same_ids']}/{result['images']} images, step-0 logit diff "
+          f"{result['max_step0_logit_diff']:.2e}\nwrote {zip_path} sha256 {digest}", flush=True)
+    return 0

@@ -27,13 +27,13 @@ from DECIMER.v3.model import V3OnnxModel  # noqa: E402
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("folder_a")
-    ap.add_argument("folder_b")
-    src = ap.add_mutually_exclusive_group(required=True)
-    src.add_argument("--check-tfrecord")
-    src.add_argument("--check-images")
-    ap.add_argument("--check-n", type=int, default=16)
-    ap.add_argument("--threads", type=int, default=4)
+    ap.add_argument("folder_a", help="first ONNX model folder")
+    ap.add_argument("folder_b", help="second ONNX model folder")
+    chk = ap.add_mutually_exclusive_group(required=True)
+    chk.add_argument("--check-tfrecord", help="folder of benchmark *.tfrecord files (decimer3_jax image records)")
+    chk.add_argument("--check-images", help="folder of image files (package preprocessing: trim_image)")
+    ap.add_argument("--check-n", type=int, default=16, help="number of check images")
+    ap.add_argument("--threads", type=int, default=4, help="onnxruntime threads")
     a = ap.parse_args(argv)
     ma, mb = V3OnnxModel(a.folder_a, threads=a.threads), V3OnnxModel(a.folder_b, threads=a.threads)
     for key in ("tokens", "pad_id", "start_id", "end_id", "coord_block_first_id", "max_decode_steps"):

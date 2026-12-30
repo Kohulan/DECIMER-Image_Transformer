@@ -7,8 +7,10 @@ it as a zip with its SHA-256. It is not part of the pip package.
 Files:
 
 - `export_onnx.py`: the command line tool (export, check, zip).
-- `v3export.py`: the building blocks (config, params restore, `accurate_norms`, the
-  exported functions, the JAX reference decode, check-image readers).
+- `v3export.py`: the building blocks (config, params restore, `decimer3.json`,
+  `accurate_norms`, the exported functions, the JAX reference decode, check images, the
+  shared command-line options, the check loop, zip and SHA-256). `training/export_torch/convert.py`
+  uses them too.
 - `compare_folders.py`: token ids of two model folders on the same images (only needs
   the package requirements).
 
