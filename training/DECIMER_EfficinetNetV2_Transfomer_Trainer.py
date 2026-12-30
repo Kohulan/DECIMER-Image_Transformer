@@ -1,3 +1,14 @@
+"""Train the DECIMER 2 model (EfficientNet-V2 encoder + Transformer decoder) on a TPU.
+
+Needs TensorFlow, matplotlib, a TPU node (set its name in TPUClusterResolver below), the
+TFRecords from Utils/Create_TFrecord_From_pickles.py, and tokenizer_Isomeric_SMILES.pkl and
+max_length_Isomeric_SMILES.pkl (made with Utils/Create_image_tokenizer.py, which names them
+tokenizer_TPU_Stereo.pkl and max_length_TPU_Stereo.pkl). Paths and sizes are set inside
+the script.
+Run from training/ (or with training/ on sys.path):
+
+    python DECIMER_EfficinetNetV2_Transfomer_Trainer.py
+"""
 import pickle
 import re
 import sys

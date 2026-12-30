@@ -27,7 +27,6 @@ import inspect  # noqa: E402
 import json  # noqa: E402
 import os  # noqa: E402
 import time  # noqa: E402
-import zipfile  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 os.environ.setdefault("JAX_PLATFORMS", "cpu")
@@ -39,43 +38,26 @@ REPO = HERE.parents[1]
 sys.path.insert(0, str(REPO / "training" / "export_v3"))
 sys.path.insert(0, str(REPO))
 
-import export_onnx as eo  # noqa: E402  (build_config, sha256)
 import v3export as vx  # noqa: E402
 
 from DECIMER.v3 import torch_model as tm  # noqa: E402
 
 FILES = (tm.WEIGHTS_FILE, "decimer3.json")
-ZIP_DATE = (2026, 1, 1, 0, 0, 0)
+VERSIONS = ("torch", "safetensors", "jax", "flax", "orbax-checkpoint", "numpy", "onnxruntime")
 # decimer3.json fields that follow from the vocabulary and the run config (checked when --decimer3-json is given)
 DERIVED = ("tokens", "pad_id", "start_id", "end_id", "coord_block_first_id", "max_decode_steps", "image_size")
 
 
 def parse_args(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    src = ap.add_mutually_exclusive_group(required=True)
-    src.add_argument("--checkpoint", help="orbax checkpoint step folder (e.g. …/853000)")
-    src.add_argument("--params", help="params .npz (flattened 'a/b/c' keys) instead of a checkpoint")
-    ap.add_argument("--run-config", required=True, help="run_config.json of the training run")
-    ap.add_argument("--vocab", required=True, help="the run's base vocabulary JSON (mg4: {'tokens': [...]})")
-    ap.add_argument("--out", required=True, help="output directory")
-    ap.add_argument("--name", default="decimer_v3_torch", help="model folder / zip name")
-    ap.add_argument("--preset", default=vx.PRESET, help="decimer3_jax config preset of the run")
+    vx.add_source_args(ap, "decimer_v3_torch")
     ap.add_argument("--decimer3-json",
                     help="copy this decimer3.json (normally the one of the ONNX export of the same checkpoint, so "
                          "that both backends use the same rules); its token list and ids are checked against "
                          "--vocab and --run-config. Without it, decimer3.json is built from the options below, "
                          "as training/export_v3/export_onnx.py builds it")
-    ap.add_argument("--postprocess", default="hybrid_c,p2", help="post-processing rules for decimer3.json")
-    ap.add_argument("--postprocess-note", default="", help="note on the post-processing rules")
-    ap.add_argument("--m7-rules", default="", help="with m7 in --postprocess: the m7 rules to apply (see export_onnx)")
-    ap.add_argument("--model-note", default="", help="the 'model' text of decimer3.json")
-    ap.add_argument("--checkpoint-label", default="", help="checkpoint name in the 'source' text")
-    chk = ap.add_mutually_exclusive_group(required=True)
-    chk.add_argument("--check-tfrecord", help="folder of benchmark *.tfrecord files (decimer3_jax image records)")
-    chk.add_argument("--check-images", help="folder of image files (package preprocessing: trim_image)")
-    ap.add_argument("--check-n", type=int, default=16, help="number of check images")
-    ap.add_argument("--max-logit-diff", type=float, default=1e-2,
-                    help="fail if the step-0 logits of torch and JAX differ by more than this")
+    vx.add_config_args(ap)
+    vx.add_check_args(ap, "torch")
     ap.add_argument("--compare-onnx", help="also decode the check images with this ONNX model folder (report only)")
     ap.add_argument("--threads", type=int, default=4, help="torch / onnxruntime threads for the check")
     return ap.parse_args(argv)
@@ -127,7 +109,7 @@ def arch_from_cfg(cfg) -> dict:
 
 
 def make_config(args, cfg) -> dict:
-    built = eo.build_config(args, cfg, Path(args.vocab))
+    built = vx.build_config(args, cfg, Path(args.vocab))
     if not args.decimer3_json:
         return built
     given = json.loads(Path(args.decimer3_json).read_text())
@@ -145,101 +127,37 @@ def write_weights(path: Path, state: dict, arch: dict) -> None:
 
 
 def check(args, cfg, model, params, folder: Path, config: dict) -> dict:
-    """V3TorchModel (the package) vs the JAX float32 greedy decode: token ids on every check image; step-0 logits."""
-    size = cfg.model.encoder.image_size
-    if args.check_tfrecord:
-        inputs = vx.tfrecord_inputs(args.check_tfrecord, args.check_n, size)
-    else:
-        inputs = vx.image_inputs(args.check_images, args.check_n)
-    if len(inputs) < args.check_n:
-        raise ValueError(f"only {len(inputs)} check images found, --check-n is {args.check_n}")
-    ref = vx.jax_greedy(model, params, config["max_decode_steps"], config["start_id"], config["end_id"],
-                        len(config["tokens"]))
+    """V3TorchModel (the package) vs the JAX float32 greedy decode: token ids on every check image; step-0 logits.
+    With --compare-onnx also whether that ONNX folder gives the same ids (report only)."""
     # the check against JAX runs on the CPU, also on a machine with a GPU
     torch_model = tm.V3TorchModel(folder, threads=args.threads, device="cpu")
-    onnx_model = None
+    extra, n_onnx = None, [0]
     if args.compare_onnx:
         from DECIMER.v3.model import V3OnnxModel
         onnx_model = V3OnnxModel(args.compare_onnx, threads=args.threads)
-    v = len(config["tokens"])
-    rows, n_same, n_onnx, worst = [], 0, 0, 0.0
-    for name, x in inputs:
-        j_ids, j_l0 = ref(x)
-        j_ids = vx.trim_ids(np.asarray(j_ids), config["end_id"])
-        t = time.time()
-        t_ids = torch_model.decode_ids(x[0])
-        t_s = time.time() - t
-        t_l0 = torch_model.step0_logits(x[0])
-        diff = float(np.abs(t_l0[:v] - np.asarray(j_l0)[:v]).max())
-        same = bool(np.array_equal(j_ids, t_ids))
-        n_same += same
-        worst = max(worst, diff)
-        row = {"image": name, "same_ids": same, "tokens": int(len(t_ids)), "step0_max_abs_logit_diff": diff,
-               "torch_decode_s": round(t_s, 2)}
-        if not same:
-            k = min(len(j_ids), len(t_ids))
-            d = np.nonzero(j_ids[:k] != t_ids[:k])[0]
-            row["first_diff_step"] = int(d[0]) if len(d) else k
-        if onnx_model is not None:
-            row["same_ids_as_onnx"] = bool(np.array_equal(onnx_model.decode_ids(x[0]), t_ids))
-            n_onnx += row["same_ids_as_onnx"]
-        rows.append(row)
-        print(f"check {name}: same ids {same} ({len(t_ids)} tokens, {t_s:.1f} s), step-0 max |logit diff| "
-              f"{diff:.2e}" + (f", same as ONNX {row['same_ids_as_onnx']}" if onnx_model else ""), flush=True)
-    ok = n_same == len(inputs) and worst <= args.max_logit_diff
-    out = {"passed": ok, "images": len(inputs), "same_ids": n_same, "max_step0_logit_diff": worst,
-           "max_logit_diff_allowed": args.max_logit_diff,
-           "input": f"tfrecord {args.check_tfrecord}" if args.check_tfrecord else f"images {args.check_images}",
-           "rows": rows}
-    if onnx_model is not None:
-        out.update(onnx_folder=args.compare_onnx, same_ids_as_onnx=n_onnx)
-    return out
 
+        def same_as_onnx(x, ids, row):
+            row["same_ids_as_onnx"] = bool(np.array_equal(onnx_model.decode_ids(x[0]), ids))
+            n_onnx[0] += row["same_ids_as_onnx"]
+            return f", same as ONNX {row['same_ids_as_onnx']}"
 
-def write_zip(out: Path, folder: Path) -> Path:
-    zip_path = out / f"{folder.name}.zip"
-    if zip_path.exists():
-        zip_path.unlink()
-    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as archive:
-        for file in FILES:
-            info = zipfile.ZipInfo(f"{folder.name}/{file}", date_time=ZIP_DATE)
-            info.compress_type = zipfile.ZIP_DEFLATED
-            info.external_attr = 0o100644 << 16   # regular file, rw-r--r--
-            with open(folder / file, "rb") as src, archive.open(info, "w", force_zip64=True) as dst:
-                for block in iter(lambda: src.read(1 << 20), b""):
-                    dst.write(block)
-    return zip_path
+        extra = same_as_onnx
 
-
-def versions() -> dict:
-    import importlib.metadata as md
-    out = {}
-    for pkg in ("torch", "safetensors", "jax", "flax", "orbax-checkpoint", "numpy", "onnxruntime"):
-        try:
-            out[pkg] = md.version(pkg)
-        except md.PackageNotFoundError:
-            out[pkg] = None
-    return out
+    result = vx.run_check(args, cfg, model, params, config, "torch", lambda x: torch_model.decode_ids(x[0]),
+                          lambda x: torch_model.step0_logits(x[0]), extra)
+    if args.compare_onnx:
+        result.update(onnx_folder=args.compare_onnx, same_ids_as_onnx=n_onnx[0])
+    return result
 
 
 def main(argv=None) -> int:
     args = parse_args(argv)
     import jax
     t0 = time.time()
-    out = Path(args.out)
-    folder = out / args.name
-    folder.mkdir(parents=True, exist_ok=True)
-    for stale in [folder / f for f in FILES] + [out / f"{args.name}{s}" for s in (".zip", ".zip.sha256", ".json", ".check_failed.json")]:
-        if stale.exists():
-            stale.unlink()
-
+    out, folder = vx.output_paths(args, FILES)
     cfg = vx.make_cfg(args.run_config, args.preset, "float32")
     arch = arch_from_cfg(cfg)
-    from decimer3_jax.models import Decimer3
-    model = Decimer3(cfg.model)
-    params = vx.restore_params(args.checkpoint) if args.checkpoint else vx.load_params_npz(args.params)
-    n_params = vx.check_params(cfg, model, params)
-    print(f"params: {n_params / 1e6:.2f} M, all float32, shapes match the run_config model", flush=True)
+    model, params, n_params = vx.load_model(args, cfg)
     from flax.traverse_util import flatten_dict
     state = tm.flax_to_torch({"/".join(k): v for k, v in flatten_dict(params).items()})
     # the state dict must be exactly the network's (names and shapes), before anything is written
@@ -259,21 +177,9 @@ def main(argv=None) -> int:
     params = jax.device_put(params)
     result = check(args, cfg, model, params, folder, config)
     summary = {"name": args.name, "params_m": round(n_params / 1e6, 2), "arch": arch, "check": result,
-               "sizes": {f: (folder / f).stat().st_size for f in FILES}, "versions": versions(),
-               "seconds": round(time.time() - t0, 1), "args": {k: v for k, v in vars(args).items()}}
-    if not result["passed"]:
-        (out / f"{args.name}.check_failed.json").write_text(json.dumps(summary, indent=1) + "\n")
-        print(f"CHECK FAILED: {result['same_ids']}/{result['images']} images with the same ids, step-0 logit diff "
-              f"{result['max_step0_logit_diff']:.2e}; no zip written", flush=True)
-        return 1
-    zip_path = write_zip(out, folder)
-    digest = eo.sha256(zip_path)
-    (out / f"{zip_path.name}.sha256").write_text(f"{digest}  {zip_path.name}\n")
-    summary.update(zip=zip_path.name, zip_bytes=zip_path.stat().st_size, sha256=digest)
-    (out / f"{args.name}.json").write_text(json.dumps(summary, indent=1) + "\n")
-    print(f"CHECK PASSED: {result['same_ids']}/{result['images']} images, step-0 logit diff "
-          f"{result['max_step0_logit_diff']:.2e}\nwrote {zip_path} sha256 {digest}", flush=True)
-    return 0
+               "sizes": {f: (folder / f).stat().st_size for f in FILES}, "versions": vx.versions(VERSIONS),
+               "seconds": round(time.time() - t0, 1), "args": dict(vars(args))}
+    return vx.finish(args, out, folder, FILES, summary)
 
 
 if __name__ == "__main__":

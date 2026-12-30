@@ -3,9 +3,9 @@
 `convert.py` turns a decimer3_jax training checkpoint into the model folder that
 `DECIMER/v3/torch_model.py` (`V3TorchModel`, `predict_SMILES(..., backend="torch")`) loads,
 checks it against the JAX model, and packs it as a zip with its SHA-256. It is not part of
-the pip package. It is the PyTorch counterpart of `training/export_v3/export_onnx.py` and
-reuses its building blocks (`v3export.py`: config, params restore, JAX reference decode,
-check-image readers; `export_onnx.build_config`).
+the pip package. It is the PyTorch counterpart of `training/export_v3/export_onnx.py`, and both use the
+same building blocks in `training/export_v3/v3export.py` (config, params restore,
+`decimer3.json`, JAX reference decode, check images, the check loop, zip and SHA-256).
 
 ## What it needs
 

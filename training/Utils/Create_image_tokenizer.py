@@ -1,4 +1,14 @@
 # © Kohulan Rajan - 2020
+"""Build the DECIMER 2 SMILES tokenizer and the image-path / caption pickles from a text
+file of "ID,SMILES" lines.
+
+Needs TensorFlow. Set Smiles_Path inside the script, then:
+
+    python Create_image_tokenizer.py
+
+Writes tokenizer_TPU_Stereo.pkl, max_length_TPU_Stereo.pkl and the Images_Path_* /
+Capts_Path_* pickles.
+"""
 import os
 import pickle
 from datetime import datetime

@@ -1,5 +1,13 @@
 # -*- coding: UTF-8 -*-
 # © Kohulan Rajan - 2020
+"""Write the DECIMER 2 training TFRecords (image bytes + tokenized SMILES) from the
+image-path and caption pickles of Utils/Create_image_tokenizer.py.
+
+Needs TensorFlow. For each FILE it reads Capts_Path_FILE_FILE.pkl and
+Images_Path_FILE_FILE.pkl and writes check/train-NN.tfrecord shards of 128 records:
+
+    python Create_TFrecord_From_pickles.py FILE [FILE ...]
+"""
 import argparse
 import os
 import pickle
