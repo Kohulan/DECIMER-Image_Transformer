@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.0.1](https://github.com/Kohulan/DECIMER-Image_Transformer/compare/v3.0.0...v3.0.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **coords:** use CoordGen when the generated layout overlaps ([eb8d591](https://github.com/Kohulan/DECIMER-Image_Transformer/commit/eb8d5911fffdcbf576c0906ca0b04768bef2f9dd))
+
 ## [3.0.0](https://github.com/Kohulan/DECIMER-Image_Transformer/compare/v2.8.1...v3.0.0) (2026-12-29)
 
 
