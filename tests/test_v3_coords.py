@@ -492,3 +492,30 @@ def test_a_layout_that_stays_unclean_is_generated():
              "\u03b6\u03b6\u03b7\u03b7\u00bb")
     r = coords.build_result("x", text, block, text)
     assert r.coordinate_source == "generated" and _clean_layout(r)
+
+
+def test_a_crowded_structure_left_to_rdkit_has_no_overlapping_rings():
+    # 2,2',6,6'-tetraphenylbiphenyl from the input image of Steinbeck-Lab/DECIMER.ai#5, as
+    # decimer 3.0.0 read it (DECIMER.ai#24). The middle bond is drawn 3.2 bond lengths long, so
+    # the far half fails the checks; the layout around the near half clashes, and all atoms are
+    # left to RDKit. RDKit's default layout puts two phenyl rings on top of each other
+    text = "<cxsmi>C1=CC=C(C=C1)C2=C(C(=CC=C2)C3=CC=CC=C3)C4=C(C=CC=C4C5=CC=CC=C5)C6=CC=CC=C6</cxsmi>"
+    block = ("\xab\u03d9\u0449\u044b\u03b6\u03b6\u03b6\u03b6\u03b7\u03b4\u03b7\u03b7\u03b7\u03b7\u03b4"
+             "\u03b6\u03b7\u03b7\u03b7\u03b7\u03b6\u03db\u0451\u0451\u03d9\u043b\u0439\u03b6\u03b6\u03b6"
+             "\u03b6\u03d9\u0438\u044e\u03b6\u03b7\u03b7\u03b7\u03b7\u03b7\u03b6\u03b7\u03b7\u03b7\u03b7\xbb")
+    r = coords.build_result("x", text, block, text)
+    assert r.coordinate_source == "generated" and _clean_layout(r)
+    mol, xy = _xy(r.molblock)
+    d = [np.hypot(*(xy[b.GetBeginAtomIdx()] - xy[b.GetEndAtomIdx()])) for b in mol.GetBonds()]
+    assert np.median(d) == pytest.approx(coords.RDKIT_BOND, abs=1e-3)
+
+
+def test_a_clean_rdkit_layout_is_rdkits_default_layout():
+    # the fallback layout only changes when RDKit's default layout clashes
+    from rdkit import Chem
+    from rdkit.Chem import rdDepictor
+    text = "<cxsmi>CN1C=NC2=C1C(=O)N(C(=O)N2C)C</cxsmi>"
+    r = coords.build_result("x", text, "", text)
+    mol = coords.record_mol(text)
+    rdDepictor.Compute2DCoords(mol)
+    assert r.coordinate_source == "generated" and r.molblock == Chem.MolToMolBlock(mol)

@@ -31,6 +31,9 @@ turns that block into the atom coordinates of the final prediction:
    rows of the coordinate study, not on the test images). If
    the MOL block of an image layout does not read back as the same molecule (for example
    a cis/trans double bond drawn the other way round), the generated layout is used.
+   The generated layout is RDKit's default one (Compute2DCoords). If that one puts atoms
+   on top of each other or bonds across each other, CoordGen's layout is used when it has
+   fewer such atoms (DECIMER.ai#24: crowded biaryls such as 2,2',6,6'-tetraphenylbiphenyl).
 """
 from __future__ import annotations
 
@@ -224,10 +227,48 @@ def _same_molecule(mol, molblock: str) -> bool:
 
 
 def _generated(mol) -> Tuple[str, str, Tuple[str, ...]]:
+    """All atoms laid out by RDKit (module doc, step 4). When RDKit's default layout puts
+    atoms on top of each other or bonds across each other (_clashes), CoordGen's layout is
+    used instead if it has fewer such atoms and reads back as the same molecule."""
     from rdkit.Chem import rdDepictor
     mol.RemoveAllConformers()
     rdDepictor.Compute2DCoords(mol)
-    return _molblock(mol), "generated", ("generated",) * mol.GetNumAtoms()
+    n = mol.GetNumAtoms()
+    block = _molblock(mol)
+    clash = _clashes(mol, mol.GetConformer().GetPositions()[:, :2], set(range(n)))
+    if clash:
+        other = _coordgen(mol)
+        if other is not None:
+            pos = other.GetConformer().GetPositions()[:, :2]
+            other_block = _molblock(other)
+            if len(_clashes(other, pos, set(range(n)))) < len(clash) and _same_molecule(mol, other_block):
+                mol.RemoveAllConformers()
+                mol.AddConformer(other.GetConformer(), assignId=True)
+                block = other_block
+    return block, "generated", ("generated",) * n
+
+
+def _coordgen(mol):
+    """A copy of mol laid out by CoordGen and scaled to the RDKit bond length, or None."""
+    from rdkit import Chem
+    copy = Chem.Mol(mol)
+    copy.RemoveAllConformers()
+    try:
+        from rdkit.Chem import rdCoordGen  # not in every RDKit build
+        rdCoordGen.AddCoords(copy)
+    except Exception:
+        return None
+    if copy.GetNumConformers() == 0:
+        return None
+    conf = copy.GetConformer()
+    pos = conf.GetPositions()
+    lengths = [float(np.hypot(*(pos[b.GetBeginAtomIdx()][:2] - pos[b.GetEndAtomIdx()][:2])))
+               for b in copy.GetBonds()]
+    unit = float(np.median(lengths)) if lengths else 0.0
+    if unit > 1e-6:
+        for i, (x, y, _) in enumerate(pos):
+            conf.SetAtomPosition(i, (x * RDKIT_BOND / unit, y * RDKIT_BOND / unit, 0.0))
+    return copy
 
 
 def _ring_systems(mol) -> List[set]:
