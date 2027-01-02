@@ -36,7 +36,7 @@ For comments, bug reports, or feature ideas,
 please raise an issue on the GitHub repository.
 """
 
-__version__ = "3.0.1"
+__version__ = "3.1.0"
 
 __all__ = [
     "DecimerResult",

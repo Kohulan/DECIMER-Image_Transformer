@@ -1,5 +1,22 @@
 # Changelog
 
+## [3.1.0](https://github.com/Kohulan/DECIMER-Image_Transformer/compare/v3.0.1...v3.1.0) (2027-01-02)
+
+
+### Features
+
+* **v3:** read an image again when one reading may not be enough ([415d840](https://github.com/Kohulan/DECIMER-Image_Transformer/commit/415d8406c7cc2334a1d1d0e346c6ad4fa8930b90))
+
+
+### Bug Fixes
+
+* **v3:** keep drawings on dark or strongly coloured backgrounds ([c1388d0](https://github.com/Kohulan/DECIMER-Image_Transformer/commit/c1388d01d6f9e11df3e1c120ad594d5a5893ff94))
+
+
+### Documentation
+
+* second_look=False differs from 3.0 on dark backgrounds ([082ce1f](https://github.com/Kohulan/DECIMER-Image_Transformer/commit/082ce1fc0e2d01bcb2120279e775c550fbfd949d))
+
 ## [3.0.1](https://github.com/Kohulan/DECIMER-Image_Transformer/compare/v3.0.0...v3.0.1) (2026-12-31)
 
 
