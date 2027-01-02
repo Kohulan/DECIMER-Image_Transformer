@@ -1,18 +1,20 @@
 """Image preprocessing of the DECIMER 3 model (no TensorFlow).
 
-Two methods, as in the DECIMER 3 benchmark pipeline (hybrid C):
+Two methods, as in the DECIMER 3 benchmark pipeline:
 - trim_image(): the default ("fable_trim"): grey, background to white, far dust specks
   removed, trimmed to the ink, scaled to fill the frame with a 5 % margin but only
   until the strokes are STROKE_MAX px thick, LANCZOS. No contrast or brightness change.
+  load_grey() and fit() are its two halves; the second look (DECIMER.v3.looks) uses them.
 - dec_image(): the DECIMER 2 steps (pre_process.py), up to the Gaussian resize, rounded
-  to uint8. Used for the second pass of hybrid C on about 3 % of the images.
+  to uint8. Used when the image is read again (hybrid rule C, the second look).
 
 Both return a 512 x 512 uint8 image. to_model_input() scales it to the model input
 (float32, shape (512, 512, 3), range [-1, 1]).
 
 Copied from decimer3_jax/tools/prep_variants.py (_load_grey ... _fable with the
 fable_trim defaults) and decimer3_jax/tools/bench_to_tfrecord.py (prep_decimer); only
-the input handling changed (a path, a numpy array or a Pillow image).
+the input handling changed (a path, a numpy array or a Pillow image), and what happens to
+an image that is mostly dark (_dark_background).
 """
 from typing import Union
 
@@ -40,7 +42,7 @@ def _open(image: ImageInput) -> Image.Image:
         return Image.open(image)
 
 
-def _load_grey(image: ImageInput) -> np.ndarray:
+def load_grey(image: ImageInput) -> np.ndarray:
     """Any image mode -> uint8 grey (H, W), dark ink on a white (255) background.
 
     Alpha is put on white; colour uses the darkest channel (coloured ink stays dark); 16/32-bit and float images are
@@ -66,12 +68,29 @@ def _load_grey(image: ImageInput) -> np.ndarray:
     if g.ndim != 2 or g.size == 0:
         return np.full((1, 1), 255, np.uint8)
     bg = float(np.median(g))
-    if bg < 128:  # white drawing on a dark background
-        g = 255 - g
-        bg = 255.0 - bg
+    if bg < 128:
+        g, bg = _dark_background(g, bg, a)
     if bg < 255:  # grey paper -> white
         g = np.clip(np.round(g.astype(np.float32) * (255.0 / bg)), 0, 255).astype(np.uint8)
     return g
+
+
+def _dark_background(g: np.ndarray, bg: float, pixels: np.ndarray):
+    """(grey, background) of an image whose median grey `bg` is below 128.
+
+    A saturated colour (yellow paper, colour noise) has a dark channel but is not dark: its
+    brightness is used. Then the ink can be lighter than the background (a white drawing on
+    black: inverted) or darker (black on dark grey: kept); the side with more contrast in
+    all is the ink."""
+    if pixels.ndim == 3:
+        bright = np.round(pixels[..., :3] @ np.array([0.299, 0.587, 0.114])).astype(np.uint8)
+        median = float(np.median(bright))
+        if median > bg + 20:
+            g, bg = bright, median
+    contrast = g.astype(np.float32) - bg
+    if np.maximum(contrast, 0).sum() > np.maximum(-contrast, 0).sum():
+        g, bg = 255 - g, 255.0 - bg
+    return g, max(bg, 1.0)
 
 
 def _ink_threshold(g: np.ndarray) -> float:
@@ -156,7 +175,7 @@ def _drop_far_pieces(mask: np.ndarray, stroke: float) -> np.ndarray:
 
 
 def _measure(g: np.ndarray):
-    """(bbox, stroke px, ink mask) of a grey image from _load_grey; bbox None = blank image."""
+    """(bbox, stroke px, ink mask) of a grey image from load_grey; bbox None = blank image."""
     mask = g < _ink_threshold(g)
     bb = _bbox(mask)
     if bb is None:
@@ -166,7 +185,12 @@ def _measure(g: np.ndarray):
 
 def trim_image(image: ImageInput) -> np.ndarray:
     """The default DECIMER 3 preprocessing ("fable_trim"). Returns uint8 (512, 512)."""
-    g = _load_grey(image)
+    return fit(load_grey(image))
+
+
+def fit(g: np.ndarray, margin: float = MARGIN) -> np.ndarray:
+    """A grey image from load_grey, trimmed to the ink and scaled into the 512 x 512 frame
+    with at least `margin` (a fraction of the frame) left white on each side."""
     bb, stroke, mask = _measure(g)
     out = np.full((SIZE, SIZE), 255, np.uint8)
     if bb is None:  # blank image
@@ -178,7 +202,7 @@ def trim_image(image: ImageInput) -> np.ndarray:
         bb = _bbox(mask)
     crop = g[bb[0]:bb[1], bb[2]:bb[3]]
     ch, cw = crop.shape
-    scale = SIZE * (1.0 - 2.0 * MARGIN) / max(ch, cw)  # fill the frame ...
+    scale = SIZE * (1.0 - 2.0 * margin) / max(ch, cw)  # fill the frame ...
     if stroke > 0:  # ... but keep the strokes at STROKE_MAX px or below
         scale = max(0.5 * scale, min(scale, STROKE_MAX / stroke))  # (never below half of the frame-filling size)
     scale = min(scale, 8.0)

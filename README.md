@@ -77,6 +77,7 @@ decimer structure.png --output cxsmiles
 decimer structure.png --hand-drawn --model v2 --no-postprocess
 decimer structure.png --backend torch
 decimer structure.png --coordinates > structure.mol
+decimer structure.png --no-second-look
 ```
 
 ### Options
@@ -88,6 +89,7 @@ All options are keywords with defaults, so code written for decimer 2.x keeps wo
 | `model` | `"auto"` (default), `"v3"`, `"v3-nc"`, `"v2"` | Which model reads the image. See [Models](#models). |
 | `output` | `"smiles"` (default), `"cxsmiles"` | CXSMILES keeps R-group labels and other extensions in the `\|...\|` field. Plain SMILES writes R-group atoms as `*`. |
 | `postprocess` | `True` (default), `False` | DECIMER 3 only. Runs the model's RDKit rules: a second preprocessing pass when the first prediction needs it, and abbreviations written out as atoms. |
+| `second_look` | `True` (default), `False` | DECIMER 3 only. Reads the image again when one reading may not be enough. `False` is faster and gives the predictions of decimer 3.0. See [Second look](#second-look). |
 | `hand_drawn` | `False` (default), `True` | Kept for decimer 2.x code. DECIMER 3 reads hand-drawn structures too; with `model="v2"` it selects the DECIMER 2 hand-drawn model. |
 | `backend` | `"onnx"` (default), `"torch"`, `"tf"` | How the model runs. `"torch"` runs DECIMER 3 on PyTorch and gives the same predictions as ONNX Runtime. It uses an NVIDIA GPU if PyTorch finds one (see `DECIMER_DEVICE`). `"tf"` runs the DECIMER 2 models on TensorFlow, as decimer 2.8.1 did. Other combinations raise a `ValueError`. |
 | `coordinates` | `False` (default), `True` | DECIMER 3 only. Also returns 2D atom coordinates read from the image, as a result object instead of a string. See [Atom coordinates](#atom-coordinates). |
@@ -123,6 +125,28 @@ with `model="auto"`, `"v3"` and `"v3-nc"` on both `backend="onnx"` and `backend=
 `confidence=True` or `backend="tf"` it raises a `ValueError`. On the command line, `--coordinates` prints only
 the MOL block.
 
+### Second look
+
+One reading is enough for most images. DECIMER 3 reads the image again in two cases, and keeps the best reading:
+
+- **Text stands next to the drawing**, such as a compound number or a name. The model can take it for a second
+  small molecule. The image is read once more without the text. Real parts such as HCl or Na⁺ are kept when the
+  model is sure of them.
+- **The model is not sure.** Two more versions of the image are read, and the three readings vote.
+
+Exact match on the complete benchmark sets, in percent:
+
+| Set (images) | Default model, decimer 3.0 | Default model, second look | `"v3-nc"`, decimer 3.0 | `"v3-nc"`, second look |
+|---|---|---|---|---|
+| JPO (450) | 81.8 | 89.1 | 90.2 | 91.6 |
+| Hand-drawn (5,088) | 78.0 | 81.1 | 83.0 | 84.2 |
+| Mean of 8 printed sets (74,670) | 90.1 | 91.3 | 91.8 | 92.0 |
+
+The rules were designed on 2,672 of these images and then tested once on others. Printed sets need 1.1 to 1.4
+readings per image on average. JPO, ACS and hand-drawn images need about 2, and one image needs at most 6.
+`second_look=False` switches it off, and so does `postprocess=False`. The predictions are then those of decimer
+3.0, except for images with a dark or strongly coloured background, which 3.0 often turned into a blank picture.
+
 ## Models
 
 | `model=` | Model | Training data | Licence of the model weights |
@@ -147,7 +171,8 @@ trained from random initialisation on Google Cloud TPUs; no pretrained image enc
 
 By default the package runs the exported model with ONNX Runtime on the CPU. The optional PyTorch backend
 runs the same model, converted from the same checkpoint, on the CPU or on an NVIDIA GPU. Before the model, the image is trimmed,
-turned to greyscale and scaled to 512 × 512 pixels. After it, RDKit-based rules check the result
+turned to greyscale and scaled to 512 × 512 pixels. If there is text next to the drawing, or the model is not
+sure, the image is read again ([Second look](#second-look)). After it, RDKit-based rules check the result
 (`postprocess=True`), and the package returns SMILES or CXSMILES, as you asked.
 
 <details>

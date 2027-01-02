@@ -475,6 +475,7 @@ def predict_SMILES(
     postprocess: bool = True,
     backend: str = "onnx",
     coordinates: bool = False,
+    second_look: bool = True,
 ) -> Union[str, Tuple[str, List[Tuple[str, float]]], DecimerResult]:
     """Predicts SMILES representation of a molecule depicted in the given image.
 
@@ -516,6 +517,13 @@ def predict_SMILES(
             out by RDKit) or "generated" (all laid out by RDKit), .atom_sources the
             source of each atom of the MOL block. The decode is a little longer (the
             block); the SMILES is the same. Needs RDKit.
+        second_look (bool): DECIMER 3 only: read the image again when one reading may
+            not be enough, and keep the best reading: without a caption (a compound
+            number or a name next to the drawing), and in two more versions when the
+            model is not sure. Default True. Most printed structures are still read
+            once. False: the predictions of decimer 3.0 (except on dark or strongly
+            coloured backgrounds, which 3.0 could turn into a blank picture).
+            postprocess=False switches it off as well.
 
     Returns:
         str: SMILES representation of the molecule in the input image. With
@@ -570,11 +578,13 @@ def predict_SMILES(
     v3_model = _lazy(_v3_name(model, backend))
     if coordinates:
         smiles, cut_off = v3_pipeline.predict_with_coordinates(
-            v3_model, image_input, trimmed, postprocess=postprocess, output=output
+            v3_model, image_input, trimmed, postprocess=postprocess, output=output,
+            second_look=second_look,
         )
     else:
         smiles, cut_off = v3_pipeline.predict(
-            v3_model, image_input, trimmed, postprocess=postprocess, output=output
+            v3_model, image_input, trimmed, postprocess=postprocess, output=output,
+            second_look=second_look,
         )
     if cut_off:
         warnings.warn(
@@ -591,7 +601,8 @@ def main():
     """Command line: print the SMILES of one image.
 
     decimer IMAGE [--hand-drawn] [--model auto|v3|v3-nc|v2] [--output smiles|cxsmiles]
-                  [--no-postprocess] [--backend onnx|torch|tf] [--coordinates]
+                  [--no-postprocess] [--no-second-look] [--backend onnx|torch|tf]
+                  [--coordinates]
 
     The options are those of predict_SMILES. --coordinates prints the MOL block with the
     2D atom coordinates instead of the SMILES (a .mol file: decimer IMAGE --coordinates >
@@ -613,6 +624,9 @@ def main():
     parser.add_argument("--output", choices=OUTPUT_CHOICES, default="smiles")
     parser.add_argument("--no-postprocess", action="store_true",
                         help="DECIMER 3 only: skip the post-processing rules")
+    parser.add_argument("--no-second-look", action="store_true",
+                        help="DECIMER 3 only: never read the image again without its caption "
+                             "or when the model is not sure (faster; as decimer 3.0)")
     parser.add_argument("--backend", choices=BACKEND_CHOICES, default="onnx",
                         help="onnx (default), torch (DECIMER 3 on PyTorch, pip install "
                              "decimer[torch]) or tf (DECIMER 2 on TensorFlow, pip install "
@@ -622,7 +636,8 @@ def main():
                              "coordinates instead of the SMILES")
     args = parser.parse_args()
     options = dict(hand_drawn=args.hand_drawn, model=args.model, output=args.output,
-                   postprocess=not args.no_postprocess, backend=args.backend)
+                   postprocess=not args.no_postprocess, backend=args.backend,
+                   second_look=not args.no_second_look)
     if not args.coordinates:
         print(predict_SMILES(args.image, **options))
         return
