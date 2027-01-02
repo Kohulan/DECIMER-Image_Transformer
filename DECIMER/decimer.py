@@ -521,8 +521,9 @@ def predict_SMILES(
             not be enough, and keep the best reading: without a caption (a compound
             number or a name next to the drawing), and in two more versions when the
             model is not sure. Default True. Most printed structures are still read
-            once. False: the predictions of decimer 3.0. postprocess=False switches it
-            off as well.
+            once. False: the predictions of decimer 3.0 (except on dark or strongly
+            coloured backgrounds, which 3.0 could turn into a blank picture).
+            postprocess=False switches it off as well.
 
     Returns:
         str: SMILES representation of the molecule in the input image. With

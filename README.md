@@ -144,7 +144,8 @@ Exact match on the complete benchmark sets, in percent:
 
 The rules were designed on 2,672 of these images and then tested once on others. Printed sets need 1.1 to 1.4
 readings per image on average. JPO, ACS and hand-drawn images need about 2, and one image needs at most 6.
-`second_look=False` switches it off, and so does `postprocess=False`.
+`second_look=False` switches it off, and so does `postprocess=False`. The predictions are then those of decimer
+3.0, except for images with a dark or strongly coloured background, which 3.0 often turned into a blank picture.
 
 ## Models
 
