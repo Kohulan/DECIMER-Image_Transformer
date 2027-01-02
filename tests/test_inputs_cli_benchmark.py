@@ -105,15 +105,15 @@ def test_cli_options_go_to_predict_smiles(monkeypatch, capsys):
                                       "--output", "cxsmiles", "--no-postprocess"])
     decimer_module.main()
     assert calls == [("x.png", dict(hand_drawn=True, model="v2", output="cxsmiles",
-                                    postprocess=False, backend="onnx"))]
+                                    postprocess=False, backend="onnx", second_look=True))]
     monkeypatch.setattr(sys, "argv", ["decimer", "x.png"])
     decimer_module.main()
     assert calls[1] == ("x.png", dict(hand_drawn=False, model="auto", output="smiles",
-                                      postprocess=True, backend="onnx"))
+                                      postprocess=True, backend="onnx", second_look=True))
     monkeypatch.setattr(sys, "argv", ["decimer", "x.png", "--backend", "torch"])
     decimer_module.main()
     assert calls[2] == ("x.png", dict(hand_drawn=False, model="auto", output="smiles",
-                                      postprocess=True, backend="torch"))
+                                      postprocess=True, backend="torch", second_look=True))
     assert capsys.readouterr().out.split() == ["C", "C", "C"]
 
 

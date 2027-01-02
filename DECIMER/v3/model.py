@@ -61,12 +61,15 @@ class ForcedBlock:
         self.open_id, self.close_id, self.cx_close_id = open_id, close_id, cx_close_id
         self.ids: List[int] = []
         self.seen_cx = self.opened = self.forced = self.closed = self.done = False
+        self.logps: List[float] = []  # of the plain greedy choices, up to the forced block
         self.force_pos, self.p_open, self.n_off = -1, 0.0, 0
 
     def push(self, logits) -> int:
         pos = len(self.ids)
         logits = np.asarray(logits)[:self.V]
         am = int(np.argmax(logits))
+        if not self.forced:
+            self.logps.append(_log_probability(logits, am))
         if self.forced and self.closed:
             nxt = self.end_id
         elif self.forced:
@@ -88,6 +91,36 @@ class ForcedBlock:
         return nxt
 
 
+def _log_probability(logits: np.ndarray, chosen: int) -> float:
+    """Of the token `chosen`, the natural logarithm of its softmax probability."""
+    lg = np.asarray(logits, np.float64)
+    lg = lg - lg.max()
+    return float(lg[chosen] - np.log(np.exp(lg).sum()))
+
+
+def _how_sure(logps: Sequence[float]) -> Tuple[float, float]:
+    """(probability of the least sure token, mean log-probability) of a decode."""
+    if not logps:
+        return 0.0, float("-inf")
+    return float(np.exp(min(logps))), sum(logps) / len(logps)
+
+
+@dataclass(frozen=True)
+class Reading:
+    """What the model reads in one picture, and how sure it is (V3ModelBase.read()).
+
+    text and cut_off are those of predict_text(). least_sure: the probability of the token
+    the model was least sure of. DECIMER 3 was trained with label smoothing, so a sure token
+    has about 0.9, not 1. mean_logp: the mean log-probability of the tokens. Both compare
+    readings of one image; they are not the probability that the structure is right.
+    """
+
+    text: str
+    cut_off: bool
+    least_sure: float
+    mean_logp: float
+
+
 @dataclass(frozen=True)
 class BlockDecode:
     """The result of V3ModelBase.decode_with_block() for one model input.
@@ -96,7 +129,8 @@ class BlockDecode:
     the decode is the plain greedy one). block: the coordinate-block tokens as one
     string (with the open and close tokens), "" if none; for a forced block, the block
     tokens after the forced open token, else every block token before <end> (as the
-    coordinate study wrote "pred_block").
+    coordinate study wrote "pred_block"). least_sure and mean_logp: as in Reading, for the
+    text part.
     """
 
     ids: Tuple[int, ...]
@@ -108,6 +142,8 @@ class BlockDecode:
     closed: bool
     n_off: int
     p_open: float
+    least_sure: float = 0.0
+    mean_logp: float = float("-inf")
 
 
 class V3ModelBase:
@@ -159,11 +195,25 @@ class V3ModelBase:
         cut_off = len(ids) == 0 or int(ids[-1]) != self.end_id
         return self.text(ids), cut_off
 
+    def read(self, model_input: np.ndarray) -> Reading:
+        """predict_text() with the confidence of the decode."""
+        step = self.step_function(model_input)
+        token, ids, logps = self.start_id, [], []
+        for pos in range(self.max_steps):
+            logits = np.asarray(step(token, pos))[:self.vocab_size]
+            token = int(np.argmax(logits))
+            ids.append(token)
+            logps.append(_log_probability(logits, token))
+            if token == self.end_id:
+                break
+        cut_off = not ids or ids[-1] != self.end_id
+        return Reading(self.text(ids), cut_off, *_how_sure(logps))
+
     # -- the coordinate decode (predict_SMILES(..., coordinates=True)) ---------------
     def step_function(self, model_input: np.ndarray) -> Callable[[int, int], np.ndarray]:
         """A function (token id, position) -> the logits of the next token as a numpy
         array (at least vocab_size values), for one model input. Positions are fed in
-        order 0, 1, 2, ... A backend implements this for decode_with_block()."""
+        order 0, 1, 2, ... A backend implements this for read() and decode_with_block()."""
         raise NotImplementedError
 
     def block_token_ids(self) -> Tuple[int, int, int]:
@@ -201,7 +251,9 @@ class V3ModelBase:
                 break
             if i >= self.block_first_id:
                 block.append(self.tokens[i])
+        least_sure, mean_logp = _how_sure(row.logps)
         return BlockDecode(ids=tuple(ids), text=self.text(ids), cut_off=cut_off,
+                           least_sure=least_sure, mean_logp=mean_logp,
                            block="".join(block), forced=row.forced, force_pos=row.force_pos,
                            closed=row.closed, n_off=row.n_off, p_open=row.p_open)
 

@@ -195,6 +195,9 @@ def test_tiny_model_folder_loads_and_decodes(tmp_path):
     text, cut_off = model.predict_text(x)
     assert isinstance(text, str) and cut_off == (int(ids[-1]) != 2)
     assert model.step0_logits(x).shape == (16,)
+    reading = model.read(x)  # the second look reads with this
+    assert (reading.text, reading.cut_off) == (text, cut_off)
+    assert 0 < reading.least_sure <= 1 and reading.mean_logp <= 0
 
 
 @needs_torch

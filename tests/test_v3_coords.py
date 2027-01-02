@@ -340,12 +340,17 @@ class FakeV3(V3ModelBase):
         self.calls.append("plain")
         return self.passes[min(len(self.calls), len(self.passes)) - 1][0], False
 
+    def read(self, model_input):
+        from DECIMER.v3.model import Reading
+        return Reading(*self.predict_text(model_input), least_sure=0.9, mean_logp=-0.1)
+
     def decode_with_block(self, model_input):
         from DECIMER.v3.model import BlockDecode
         self.calls.append("block")
         text, block = self.passes[min(len(self.calls), len(self.passes)) - 1]
         return BlockDecode(ids=(), text=text, cut_off=False, block=block, forced=True,
-                           force_pos=0, closed=True, n_off=0, p_open=0.0)
+                           force_pos=0, closed=True, n_off=0, p_open=0.0, least_sure=0.9,
+                           mean_logp=-0.1)
 
 
 @pytest.fixture
@@ -375,13 +380,17 @@ def test_coordinates_true_returns_a_result_with_the_default_string(fake):
     assert m.calls == ["block", "plain", "block", "plain"]  # the default path never decodes a block
 
 
-def test_hybrid_rule_c_takes_the_block_of_the_pass_it_keeps(fake):
+@pytest.mark.parametrize("second_look, calls", [
+    (False, ["block", "block"]),
+    (True, ["block", "plain", "block"]),  # the kept picture is decoded again, with its block
+])
+def test_hybrid_rule_c_takes_the_block_of_the_pass_it_keeps(fake, second_look, calls):
     trim = ("<cxsmi>CC=CC</cxsmi>", "")
     dec = ("<cxsmi>C/C=C/C</cxsmi>", "«ζηζ»")
     m = fake("DECIMER_3", FakeV3([trim, dec], rules=("hybrid_c",)))
-    r = predict_SMILES(IMAGE, coordinates=True)
+    r = predict_SMILES(IMAGE, coordinates=True, second_look=second_look)
     assert r.smiles == "C/C=C/C" and r.coordinate_source == "image"
-    assert m.calls == ["block", "block"]
+    assert m.calls == calls
 
 
 def test_coordinates_need_decimer_3(fake):

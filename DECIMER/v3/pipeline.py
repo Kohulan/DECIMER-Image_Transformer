@@ -4,7 +4,10 @@ The steps repeat the DECIMER 3 benchmark pipeline ("hybC_p2" and, if the model l
 it, "m7"):
 1. trim preprocessing -> model -> record text
 2. hybrid rule C (only if the trim prediction needs it: about 3-9 % of the images):
-   the DECIMER 2 style preprocessing -> model -> choose() keeps one of the two
+   the DECIMER 2 style preprocessing -> model -> choose() keeps one of the two.
+   With second_look=True (the default), the second look (DECIMER.v3.looks) does this step:
+   it also reads the picture without a caption, and two more pictures when the model is not
+   sure. second_look=False is the pipeline of decimer 3.0.
 3. P2: abbreviation labels written out as atoms; m7: the m7 post-fix rules
 4. the record as plain SMILES (default) or as CXSMILES
 
@@ -23,6 +26,8 @@ from DECIMER.result import DecimerResult
 from DECIMER.v3 import prep
 from DECIMER.v3.coords import build_result
 from DECIMER.v3.hybrid import choose, needs_second_pass
+from DECIMER.v3.looks import look
+from DECIMER.v3.model import Reading
 from DECIMER.v3.postfix_m7 import ORDER, apply_rules
 from DECIMER.v3.postfix_rules import expand_abbrev
 from DECIMER.v3.record import RecordError, to_cxsmiles
@@ -100,31 +105,45 @@ def _text_rules(text: str, rules, m7_rules) -> str:
     return text
 
 
+def _looks_again(rules, second_look: bool) -> bool:
+    """The second look extends hybrid rule C: only for a model that lists the rule."""
+    return second_look and "hybrid_c" in rules
+
+
 def predict(model, image, trimmed: np.ndarray, postprocess: bool = True,
-            output: str = "smiles") -> Tuple[str, bool]:
+            output: str = "smiles", second_look: bool = True) -> Tuple[str, bool]:
     """(SMILES or CXSMILES, cut_off) for one image.
 
     image: the original input (path, numpy array or Pillow image), needed for the
     second preprocessing of rule C. trimmed: prep.trim_image(image), made by the
     caller (so that an unreadable image fails before any model is loaded).
+    second_look: read the image again when one reading may not be enough (DECIMER.v3.looks).
     """
     if output not in OUTPUTS:
         raise ValueError(f"output must be one of {OUTPUTS}, not {output!r}")
     rules, m7_rules = _rules(model, postprocess)
-    text, cut_off = model.predict_text(prep.to_model_input(trimmed))
-    if "hybrid_c" in rules:
-        text, cut_off = _hybrid_c(model.predict_text, image, (text, cut_off))
+    if _looks_again(rules, second_look):
+        def read(picture):
+            return model.read(prep.to_model_input(picture))
+
+        kept, _ = look(read, image, trimmed, read(trimmed))
+        text, cut_off = kept.text, kept.cut_off
+    else:
+        text, cut_off = model.predict_text(prep.to_model_input(trimmed))
+        if "hybrid_c" in rules:
+            text, cut_off = _hybrid_c(model.predict_text, image, (text, cut_off))
     text = _text_rules(text, rules, m7_rules)
     return to_output(text, output), cut_off
 
 
 def predict_with_coordinates(model, image, trimmed: np.ndarray, postprocess: bool = True,
-                             output: str = "smiles") -> Tuple[DecimerResult, bool]:
+                             output: str = "smiles",
+                             second_look: bool = True) -> Tuple[DecimerResult, bool]:
     """(DecimerResult, cut_off) for one image: predict() with the coordinate decode
     (model.decode_with_block). The text part of that decode is the plain greedy one, so
     result.smiles and cut_off are those of predict() with the same arguments; the
-    coordinates come from the block of the decode pass that hybrid rule C kept
-    (DECIMER.v3.coords)."""
+    coordinates come from the block of the picture that was kept (DECIMER.v3.coords). In a
+    second look only the first and the kept picture are decoded with their block."""
     if output not in OUTPUTS:
         raise ValueError(f"output must be one of {OUTPUTS}, not {output!r}")
     rules, m7_rules = _rules(model, postprocess)
@@ -134,7 +153,12 @@ def predict_with_coordinates(model, image, trimmed: np.ndarray, postprocess: boo
         return bd.text, bd.cut_off, bd
 
     text, cut_off, bd = decode(prep.to_model_input(trimmed))
-    if "hybrid_c" in rules:
+    if _looks_again(rules, second_look):
+        first = Reading(text, cut_off, bd.least_sure, bd.mean_logp)
+        kept, picture = look(lambda p: model.read(prep.to_model_input(p)), image, trimmed, first)
+        if kept is not first:
+            text, cut_off, bd = decode(prep.to_model_input(picture))
+    elif "hybrid_c" in rules:
         text, cut_off, bd = _hybrid_c(decode, image, (text, cut_off, bd))
     final = _text_rules(text, rules, m7_rules)
     smiles = to_output(final, output)

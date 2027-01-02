@@ -11,6 +11,8 @@ from DECIMER import predict_SMILES
 
 pytest.importorskip("rdkit")
 
+from DECIMER.v3.model import Reading  # noqa: E402
+
 IMAGE = str(Path(__file__).resolve().parent / "caffeine.png")
 
 
@@ -29,6 +31,10 @@ class FakeV3:
         self.inputs.append(model_input)
         text = self.texts[min(len(self.inputs), len(self.texts)) - 1]
         return text, self.cut_off
+
+    def read(self, model_input):
+        text, cut_off = self.predict_text(model_input)
+        return Reading(text, cut_off, least_sure=0.9, mean_logp=-0.1)
 
 
 class FakeV2:
@@ -110,14 +116,15 @@ def test_cut_off_prediction_warns_and_still_returns_a_string(models):
         assert predict_SMILES(IMAGE) == "CCCC(C"
 
 
-def test_hybrid_rule_c_runs_the_second_pass_only_when_needed(models):
+@pytest.mark.parametrize("second_look", [True, False])
+def test_hybrid_rule_c_runs_the_second_pass_only_when_needed(models, second_look):
     models.v3.postprocess_rules = ("hybrid_c",)
     models.v3.texts = ["<cxsmi>CC=CC</cxsmi>", "<cxsmi>C/C=C/C</cxsmi>"]
-    assert predict_SMILES(IMAGE) == "C/C=C/C"
+    assert predict_SMILES(IMAGE, second_look=second_look) == "C/C=C/C"
     assert len(models.v3.inputs) == 2  # trim, then the DECIMER 2 style pass
     models.v3.inputs.clear()
     models.v3.texts = ["<cxsmi>CCO</cxsmi>"]
-    assert predict_SMILES(IMAGE) == "CCO"
+    assert predict_SMILES(IMAGE, second_look=second_look) == "CCO"
     assert len(models.v3.inputs) == 1
     models.v3.inputs.clear()
     models.v3.texts = ["<cxsmi>CC=CC</cxsmi>", "<cxsmi>C/C=C/C</cxsmi>"]
